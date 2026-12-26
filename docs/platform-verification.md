@@ -8,12 +8,12 @@ email addresses, ids and the organization's name are blanked out.
 | --- | --- | --- | --- |
 | V1 | flyctl on Windows, and creating the Sprite on the Free plan | works | The Sprite was created on the Free plan without a card, with a spend limit right after. |
 | V2 | Python and tools inside the Sprite | works | Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log. |
-| V3 | Service, public address and wake time (M3) | not run |  |
+| V3 | Service, public address and wake time (M3) | works | 20 of 20 requests to the sleeping Sprite succeeded. Median 2.0 s, longest 2.4 s, seen from the developer's computer. |
 | V4 | Scheduled run on a sleeping Sprite | works | The hourly schedule woke the suspended Sprite on time and the tick took about 2 seconds. |
 | V5 | Checkpoints: time to create and restore, and creating one from inside | works | Create 2.3 s, restore 4.2 s. A restore can be guessed from inside, but no documented field says that one happened. |
 | V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone works: create, upsert, search. Deepgram and Box have not been called. |
 | V7 | Model connector | partly | The gateway reaches OpenRouter. The first free model answered 429. |
-| V8 | Spend limit, sleeping when idle, and reading the usage | not run |  |
+| V8 | Spend limit, sleeping when idle, and reading the usage | works | Limit $0.80. The Sprite was suspended about half a minute after the last use. |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
 
@@ -130,6 +130,53 @@ sh: 1: time: not found
 ```text
 $ fly sprites exec -s icm-main -o ORG -- sh -lc 'date -u +%FT%TZ'
 2026-12-26T13:37:35Z
+```
+
+## V3. Service, public address and wake time (M3)
+
+Run at 2026-12-26T18:48:58+00:00.
+
+**service status** (exit 0, 11.25 s)
+
+```text
+$ fly sprites services status icm-main http -o ORG
+Name:                http
+Endpoint:            8080/http
+Command:             /home/sprite/icm-venv/bin/uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log
+Desired state:       running
+Restart:             always
+Public URL:          https://http--icm-main--default--[org id].sprites.app
+Running:             no
+Error:               vm_not_running
+```
+
+**address** (exit 0, 8.13 s)
+
+```text
+$ fly sprites url icm-main -o ORG
+URL: https://icm-main-camer.sprites.app
+Auth: public
+```
+
+**wake time, GET**
+
+```text
+$ (measured by the script)
+{"requests": 10, "sent_while_asleep": 10, "failed": 0, "median_seconds": 2.01, "max_seconds": 2.408}
+```
+
+**wake time, POST**
+
+```text
+$ (measured by the script)
+{"requests": 10, "sent_while_asleep": 10, "failed": 0, "median_seconds": 2.012, "max_seconds": 2.267}
+```
+
+**every sample**
+
+```text
+$ (measured by the script)
+[{"method": "GET", "status_before": "suspended", "seconds": 2.408, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.267, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 1.929, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 1.909, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 2.015, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.023, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 1.972, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.259, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 2.12, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 1.921, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 2.17, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 1.976, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 2.005, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.073, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 2.304, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 1.916, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 1.96, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.001, "result": "303", "failed": false}, {"method": "GET", "status_before": "suspended", "seconds": 1.962, "result": "200", "failed": false}, {"method": "POST", "status_before": "suspended", "seconds": 2.207, "result": "303", "failed": false}]
 ```
 
 ## V4. Scheduled run on a sleeping Sprite
@@ -294,4 +341,55 @@ free_model_daily_requests: used 0, limit 50, remaining 50. The same after the tw
 ```text
 $ POST v1/chat/completions, model z-ai/glm-5.3:free
 HTTP 429 both times, after 0.4 s. The reply text was not kept, so the reason is not known. The daily count did not move.
+```
+
+## V8. Spend limit, sleeping when idle, and reading the usage
+
+Run at 2026-12-26T18:49:50+00:00.
+
+**spend limit and this month's spend** (exit 0, 2.36 s)
+
+```text
+$ fly sprites spend-limit icm-main -o ORG
+Spend limit:  $0.80
+This month:   $0.03 estimated usage before credits, not reached
+```
+
+**idle settings** (exit 0, 1.88 s)
+
+```text
+$ fly sprites config icm-main -o ORG
+url-auth:          public
+private-access:    admins
+labels:            (none)
+required-labels:   (none)
+external-group-id: [org id]
+max-cpus:          8
+max-ram-gb:        8
+max-disk-gb:       100
+ephemeral-disk:    false
+auto-idle:         (default)
+idle-timeout:      (default)
+init:              auto
+image:             ghcr.io/superfly/s2-default@sha256:9548be14359ba28b35de72836bfdc3cbb0d7b767c23310f357d7e3cf12813cf6
+```
+
+**touch it** (exit 0, 1.96 s)
+
+```text
+$ fly sprites exec -s icm-main -o ORG -- sh -lc true
+```
+
+**status after the last use**
+
+```text
+$ (measured by the script)
+0s running, 8s running, 16s running, 24s running, 32s suspended
+```
+
+**recorded usage** (exit 0, 2.32 s)
+
+```text
+$ fly sprites usage icm-main --json -o ORG
+{"start":"2026-12-25T18:49:49.932Z","usage":[{"start":"2026-12-25T18:49:49.932Z","end":"2026-12-26T18:49:50.024Z","sprite_ref":"default/icm-main","last_recorded_at":"2026-12-26T18:48:59.412Z","cpu_time_sec":218.11806299999995,"reserved_memory_byte_sec":1909031976960.0,"hot_storage_byte_sec":168284516880.0,"storage_byte_sec":1981276739580.0,"suspend_storage_byte_sec":null,"storage_request_attempts":3817.0,"storage_read_requests":347.0,"storage_write_requests":3417.0,"storage_delete_requests":33.0,"network_ingress_bytes":13674973.0,"network_egress_bytes":637842.0,"storage_ingress_bytes":219108487.0,"storage_egress_bytes":75416152.0}],"end":"2026-12-26T18:49:50.024Z","partial":true,"interval":null}
 ```

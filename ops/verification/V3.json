@@ -1,0 +1,45 @@
+{
+  "check": "V3",
+  "ran_at": "2026-12-26T18:48:58+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "20 of 20 requests to the sleeping Sprite succeeded. Median 2.0 s, longest 2.4 s, seen from the developer's computer.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "service status",
+      "command": "fly sprites services status icm-main http -o ORG",
+      "exit_code": 0,
+      "seconds": 11.25,
+      "output": "Name:                http\nEndpoint:            8080/http\nCommand:             /home/sprite/icm-venv/bin/uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log\nDesired state:       running\nRestart:             always\nPublic URL:          https://http--icm-main--default--[org id].sprites.app\nRunning:             no\nError:               vm_not_running"
+    },
+    {
+      "what": "address",
+      "command": "fly sprites url icm-main -o ORG",
+      "exit_code": 0,
+      "seconds": 8.13,
+      "output": "URL: https://icm-main-camer.sprites.app\nAuth: public"
+    },
+    {
+      "what": "wake time, GET",
+      "command": "(measured by the script)",
+      "exit_code": null,
+      "seconds": null,
+      "output": "{\"requests\": 10, \"sent_while_asleep\": 10, \"failed\": 0, \"median_seconds\": 2.01, \"max_seconds\": 2.408}"
+    },
+    {
+      "what": "wake time, POST",
+      "command": "(measured by the script)",
+      "exit_code": null,
+      "seconds": null,
+      "output": "{\"requests\": 10, \"sent_while_asleep\": 10, \"failed\": 0, \"median_seconds\": 2.012, \"max_seconds\": 2.267}"
+    },
+    {
+      "what": "every sample",
+      "command": "(measured by the script)",
+      "exit_code": null,
+      "seconds": null,
+      "output": "[{\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.408, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.267, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 1.929, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 1.909, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.015, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.023, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 1.972, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.259, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.12, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 1.921, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.17, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 1.976, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.005, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.073, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 2.304, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 1.916, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 1.96, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.001, \"result\": \"303\", \"failed\": false}, {\"method\": \"GET\", \"status_before\": \"suspended\", \"seconds\": 1.962, \"result\": \"200\", \"failed\": false}, {\"method\": \"POST\", \"status_before\": \"suspended\", \"seconds\": 2.207, \"result\": \"303\", \"failed\": false}]"
+    }
+  ]
+}

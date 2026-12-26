@@ -1,6 +1,6 @@
 # Design
 
-In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check the time, and asks its owner once a week if they are still there. If the owner stops answering and a person the owner chose confirms it, the family gets access to the owner's binder and can ask it questions.
+In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check the time, and asks its owner once a week if they are still there. If the owner stops answering and a person the owner chose confirms it, the family gets access to the owner's binder.
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 

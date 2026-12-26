@@ -1,0 +1,45 @@
+{
+  "check": "V8",
+  "ran_at": "2026-12-26T18:49:50+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "Limit $0.80. The Sprite was suspended about half a minute after the last use.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "spend limit and this month's spend",
+      "command": "fly sprites spend-limit icm-main -o ORG",
+      "exit_code": 0,
+      "seconds": 2.36,
+      "output": "Spend limit:  $0.80\nThis month:   $0.03 estimated usage before credits, not reached"
+    },
+    {
+      "what": "idle settings",
+      "command": "fly sprites config icm-main -o ORG",
+      "exit_code": 0,
+      "seconds": 1.88,
+      "output": "url-auth:          public\nprivate-access:    admins\nlabels:            (none)\nrequired-labels:   (none)\nexternal-group-id: [org id]\nmax-cpus:          8\nmax-ram-gb:        8\nmax-disk-gb:       100\nephemeral-disk:    false\nauto-idle:         (default)\nidle-timeout:      (default)\ninit:              auto\nimage:             ghcr.io/superfly/s2-default@sha256:9548be14359ba28b35de72836bfdc3cbb0d7b767c23310f357d7e3cf12813cf6"
+    },
+    {
+      "what": "touch it",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc true",
+      "exit_code": 0,
+      "seconds": 1.96,
+      "output": ""
+    },
+    {
+      "what": "status after the last use",
+      "command": "(measured by the script)",
+      "exit_code": null,
+      "seconds": null,
+      "output": "0s running, 8s running, 16s running, 24s running, 32s suspended"
+    },
+    {
+      "what": "recorded usage",
+      "command": "fly sprites usage icm-main --json -o ORG",
+      "exit_code": 0,
+      "seconds": 2.32,
+      "output": "{\"start\":\"2026-12-25T18:49:49.932Z\",\"usage\":[{\"start\":\"2026-12-25T18:49:49.932Z\",\"end\":\"2026-12-26T18:49:50.024Z\",\"sprite_ref\":\"default/icm-main\",\"last_recorded_at\":\"2026-12-26T18:48:59.412Z\",\"cpu_time_sec\":218.11806299999995,\"reserved_memory_byte_sec\":1909031976960.0,\"hot_storage_byte_sec\":168284516880.0,\"storage_byte_sec\":1981276739580.0,\"suspend_storage_byte_sec\":null,\"storage_request_attempts\":3817.0,\"storage_read_requests\":347.0,\"storage_write_requests\":3417.0,\"storage_delete_requests\":33.0,\"network_ingress_bytes\":13674973.0,\"network_egress_bytes\":637842.0,\"storage_ingress_bytes\":219108487.0,\"storage_egress_bytes\":75416152.0}],\"end\":\"2026-12-26T18:49:50.024Z\",\"partial\":true,\"interval\":null}"
+    }
+  ]
+}
