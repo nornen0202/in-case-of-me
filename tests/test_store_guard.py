@@ -1,10 +1,11 @@
-"""합성 DB로만 시험한다. 실패한 열기는 파일과 부속 파일을 그대로 둬야 한다."""
+"""Opening an existing database. A refused file, and what lies beside it, stays byte for byte the same."""
 
-import json
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +21,7 @@ from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
 
+ROOT = Path(__file__).parent.parent
 NOW = datetime(2027, 1, 4, tzinfo=timezone.utc)
 
 
@@ -35,7 +37,7 @@ def snapshot(folder):
 
 
 def legacy(path):
-    # 이전 롤의 outbox와 토큰 제약. 데이터가 없어도 호환되지 않는다.
+    # Tables from before the format number existed.
     schema = store.SCHEMA.replace("    round INTEGER NOT NULL,\n", "").replace("'member', ", "")
     schema = schema[:schema.index("CREATE TABLE IF NOT EXISTS requests")] + schema[schema.index("CREATE TABLE IF NOT EXISTS outbox"):]
     with closing(sqlite3.connect(path)) as db:
@@ -81,52 +83,33 @@ def test_legacy_rejected_by_every_entry_without_files_or_links(tmp_path, monkeyp
         assert snapshot(tmp_path) == before
 
 
-@pytest.mark.parametrize("corruption", [
-    "empty", "junk", "missing_round", "token_constraint", "trigger", "version",
-    "invalid_json", "last_tick", "unknown_phase", "naive", "boolean", "negative",
-    "bad_grace", "config", "profile", "link", "ledger", "journal", "wal", "orphan", "null_token", "empty_token",
-])
-def test_partial_or_unreadable_is_never_repaired(tmp_path, corruption):
-    path = tmp_path / "broken.sqlite"
-    if corruption in {"empty", "junk"}:
-        path.write_bytes(b"" if corruption == "empty" else b"not a database")
+@pytest.mark.parametrize("found", ["empty", "junk", "older", "newer", "unfinished"])
+@pytest.mark.parametrize("left_behind", ["", "-wal", "-journal"])
+def test_other_formats_are_refused_and_left_alone(tmp_path, found, left_behind):
+    path = tmp_path / "found.sqlite"
+    if found in {"empty", "junk"}:
+        path.write_bytes(b"" if found == "empty" else b"not a database")
     else:
         seed(path)
-        sql = {
-            "missing_round": "ALTER TABLE outbox DROP COLUMN round",
-            "token_constraint": "ALTER TABLE tokens RENAME TO obsolete; CREATE TABLE tokens AS SELECT * FROM obsolete",
-            "trigger": "DROP TRIGGER ledger_no_delete",
-            "version": "PRAGMA user_version = 45",
-            "invalid_json": "UPDATE households SET state='{' WHERE id='b'",
-            "profile": "UPDATE households SET profile='{}' WHERE id='b'",
-            "config": "UPDATE households SET config='{}' WHERE id='b'",
-            "link": "UPDATE tokens SET role='family' WHERE role='member' AND household_id='b'",
-            "ledger": "DROP TRIGGER ledger_no_update; UPDATE ledger SET data='{}';" + ledger.APPEND_ONLY_TRIGGERS,
-            "orphan": "DELETE FROM households WHERE id='b'",
-            "null_token": "UPDATE tokens SET token=NULL WHERE role='owner' AND household_id='b'",
-            "empty_token": "UPDATE tokens SET token='' WHERE role='owner' AND household_id='b'",
-        }
-        with closing(sqlite3.connect(path, isolation_level=None)) as db:
-            if corruption in sql:
-                db.executescript(sql[corruption])
-            elif corruption in {"wal", "journal"}:
-                pass
-            else:
-                state = json.loads(db.execute("SELECT state FROM households WHERE id='b'").fetchone()[0])
-                if corruption == "last_tick":
-                    del state["last_tick_at"]
-                else:
-                    state.update({
-                        "unknown_phase": {"phase": "UNSURE"}, "naive": {"last_seen_at": "2027-01-01"},
-                        "boolean": {"notice_delivered": 1}, "negative": {"missed": -1},
-                        "bad_grace": {"phase": "AWAITING_CONFIRMATION", "missed": 3},
-                    }[corruption])
-                db.execute("UPDATE households SET state=? WHERE id='b'", (json.dumps(state),))
-        if corruption in {"wal", "journal"}:
-            (tmp_path / ("broken.sqlite-" + corruption)).write_bytes(b"unresolved")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute(f"PRAGMA user_version = {store.FORMAT + {'older': -1, 'newer': 1}.get(found, 0)}")
+    if found == "unfinished":
+        (tmp_path / ".icm-initializing").mkdir()
+    if left_behind:
+        (tmp_path / (path.name + left_behind)).write_bytes(b"unresolved")
     before = snapshot(tmp_path)
     with pytest.raises(store.IncompatibleDatabase):
         Store(path).close()
+    assert snapshot(tmp_path) == before
+
+
+def test_an_old_demo_file_prevents_the_start_even_with_a_valid_real_one(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    seed(settings.database)
+    legacy(settings.demo_database)
+    before = snapshot(tmp_path)
+    with pytest.raises(store.IncompatibleDatabase):
+        create_app(settings)
     assert snapshot(tmp_path) == before
 
 
@@ -144,18 +127,6 @@ def test_no_fallback_or_overwrite_for_missing_file(tmp_path, monkeypatch):
     with pytest.raises(store.IncompatibleDatabase):
         Store(settings.database, create=True)
     assert settings.database.read_bytes() == b""
-
-
-def test_existing_incomplete_demo_prevents_start_even_with_a_valid_real_db(tmp_path):
-    settings = Settings(data_dir=tmp_path)
-    seed(settings.database)
-    Store(settings.demo_database, disposable=True, create=True).close()
-    with closing(sqlite3.connect(settings.demo_database)) as db:
-        db.execute("DROP TABLE demo_messages")
-    before = snapshot(tmp_path)
-    with pytest.raises(store.IncompatibleDatabase):
-        create_app(settings)
-    assert snapshot(tmp_path) == before
 
 
 def test_existing_healthy_release_can_be_revoked_then_reopened_safely(tmp_path):
@@ -191,28 +162,7 @@ def test_existing_healthy_release_can_be_revoked_then_reopened_safely(tmp_path):
         db.close()
 
 
-@pytest.mark.parametrize("disposable", [False, True])
-def test_invalid_file_never_opens_for_writing_even_in_demo_mode(tmp_path, monkeypatch, disposable):
-    path = tmp_path / "wrong.sqlite"
-    legacy(path)
-    origins, sql = [], []
-    connect = sqlite3.connect
-
-    def trace(location, *args, **kwargs):
-        origins.append((location, kwargs.get("uri")))
-        c = connect(location, *args, **kwargs)
-        c.set_trace_callback(sql.append)
-        return c
-
-    monkeypatch.setattr(sqlite3, "connect", trace)
-    with pytest.raises(store.IncompatibleDatabase):
-        Store(path, disposable=disposable)
-    assert origins == [(path.as_uri() + "?mode=ro&immutable=1", True)]
-    assert not any(q.startswith(("CREATE", "ALTER", "INSERT", "UPDATE", "DELETE"))
-                   or "journal_mode" in q.lower() for q in sql)
-
-
-def test_demo_reopen_requires_the_session_and_its_household(tmp_path):
+def test_demo_sessions_survive_a_restart(tmp_path):
     from demo.sessions import DemoSessions
 
     path = tmp_path / "demo.sqlite"
@@ -224,85 +174,6 @@ def test_demo_reopen_requires_the_session_and_its_household(tmp_path):
     demo = DemoSessions(path)
     assert demo.view(sid).state.phase is Phase.ALERTING
     demo.store.close()
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("DELETE FROM demo_sessions")
-        db.commit()
-    before = snapshot(tmp_path)
-    with pytest.raises(store.IncompatibleDatabase):
-        DemoSessions(path)
-    assert snapshot(tmp_path) == before
-
-
-@pytest.mark.parametrize("command", ["status", "tick", "links"])
-def test_cli_refuses_partial_state_with_no_side_effects(tmp_path, monkeypatch, capsys, command):
-    settings = Settings(data_dir=tmp_path)
-    seed(settings.database)
-    with closing(sqlite3.connect(settings.database)) as db:
-        db.execute("UPDATE households SET state='{}' WHERE id='b'")
-        db.commit()
-    before = snapshot(tmp_path)
-    monkeypatch.setattr(Settings, "from_env", classmethod(lambda cls: settings))
-    monkeypatch.setattr(sys, "argv", ["manage", command])
-    assert manage.main() == 2
-    assert not capsys.readouterr().out
-    assert snapshot(tmp_path) == before
-
-
-def test_reject_same_name_but_incomplete_token_check(tmp_path):
-    path = tmp_path / "old-check.sqlite"
-    with closing(sqlite3.connect(path)) as db:
-        db.executescript(store.SCHEMA.replace("'member', ", "") + ledger.SCHEMA + ledger.APPEND_ONLY_TRIGGERS)
-    before = snapshot(tmp_path)
-    with pytest.raises(store.IncompatibleDatabase):
-        Store(path)
-    assert snapshot(tmp_path) == before
-
-
-@pytest.mark.parametrize("damage", ["missing_notice", "false_receipt", "invalid_round", "moved_clock"])
-def test_active_needs_consistent_current_delivery_and_dates(tmp_path, damage):
-    path = tmp_path / "main.sqlite"
-    seed(path)
-    with closing(sqlite3.connect(path)) as db:
-        if damage == "missing_notice":
-            db.execute("DELETE FROM outbox WHERE household_id='a'")
-        elif damage == "invalid_round":
-            db.execute("UPDATE outbox SET round='x' WHERE household_id='a'")
-        else:
-            state = json.loads(db.execute("SELECT state FROM households WHERE id='a'").fetchone()[0])
-            if damage == "false_receipt":
-                state["notice_delivered"] = True
-            else:
-                state["cycle_ends_at"] = state["grid_start"]
-            db.execute("UPDATE households SET state=? WHERE id='a'", (json.dumps(state),))
-        db.commit()
-    before = snapshot(tmp_path)
-    with pytest.raises(store.IncompatibleDatabase):
-        Store(path).close()
-    assert snapshot(tmp_path) == before
-
-
-def test_cannot_invent_first_alert_delivery(tmp_path):
-    path = tmp_path / "main.sqlite"
-    seed(path)
-    st = Store(path)
-    clock = SimulatedClock(NOW)
-    e = Engine(st, clock)
-    dispatcher = Dispatcher(e, {"inbox": Inbox(e)})
-
-    def deliver():
-        dispatcher.run_once("a")
-
-    deliver()
-    Replay(e, "a").tick_until(NOW + timedelta(days=21), deliver)
-    assert e.load("a")[1].phase is Phase.ALERTING
-    st.close()
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("DELETE FROM outbox WHERE household_id='a' AND template='owner_alert'")
-        db.commit()
-    before = snapshot(tmp_path)
-    with pytest.raises(store.IncompatibleDatabase):
-        Store(path).close()
-    assert snapshot(tmp_path) == before
 
 
 @pytest.mark.parametrize("seconds", [-60, 7201])
@@ -357,5 +228,49 @@ def test_reopen_preserves_original_sync_level_and_journal(tmp_path, demo, level,
         with st.reading() as db:
             assert db.execute("PRAGMA synchronous").fetchone() == (level,)
             assert db.execute("PRAGMA journal_mode").fetchone() == (journal,)
+    finally:
+        st.close()
+
+
+DIES = """
+import os, sys
+from core.store import Store
+
+demo, moment = sys.argv[2] == "demo", sys.argv[3]
+db = Store(sys.argv[1], disposable=demo)
+try:
+    with db.transaction() as c:
+        # With no room in memory the changed pages go to the file before the commit.
+        c.execute("PRAGMA cache_size = 1")
+        for n in range(500):
+            c.execute("INSERT INTO requests VALUES ('a', ?)", (f"{n}-" + "x" * 200,))
+        if moment == "before_commit":
+            os._exit(9)
+finally:
+    os._exit(9)
+"""
+
+
+@pytest.mark.parametrize("demo, moment, left_behind", [
+    (False, "before_commit", {"-journal"}), (True, "before_commit", {"-wal", "-shm"}),
+    (True, "after_commit", {"-wal", "-shm"}),
+])
+def test_starts_again_after_a_killed_process_left_its_files(tmp_path, demo, moment, left_behind):
+    path = tmp_path / "killed.sqlite"
+    Store(path, disposable=demo, create=True).close()
+    if not demo:
+        path.unlink()
+        seed(path)
+    command = [sys.executable, "-c", DIES, str(path), "demo" if demo else "real", moment]
+    assert subprocess.run(command, cwd=ROOT, timeout=60).returncode == 9
+    assert {p.name.removeprefix(path.name) for p in tmp_path.glob(path.name + "-*")} == left_behind
+    st = Store(path, disposable=demo)
+    try:
+        with st.reading() as db:
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            saved = db.execute("SELECT count(*) FROM requests").fetchone()[0]
+            assert saved == (500 if moment == "after_commit" else 0)
+            if not demo:
+                assert ledger.verify(db, "a").ok and ledger.verify(db, "b").ok
     finally:
         st.close()

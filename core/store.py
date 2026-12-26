@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core import ledger
-from core.compat import IncompatibleDatabase, open_existing
+from core.compat import FORMAT, IncompatibleDatabase, check_existing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -83,38 +83,36 @@ class Store:
     """One connection guarded by a lock. Other processes are kept out by SQLite itself."""
 
     def __init__(self, path: str | Path, *, disposable: bool = False, create: bool = False) -> None:
-        """기존 DB는 검사 후에만 연다. 새 파일은 명시적 생성에만 허용한다."""
+        """Opens an existing file. A new one is made only with `create`, and never over another.
+
+        `disposable` is for the try-it page: faster, and a power cut may lose the last seconds.
+        """
         self.path = str(path)
         self.in_memory = self.path == ":memory:"
         self._lock = threading.RLock()
-        script = SCHEMA + ledger.SCHEMA + (DEMO_SCHEMA if disposable else ledger.APPEND_ONLY_TRIGGERS)
-        if not self.in_memory and not create:
-            self._db = open_existing(Path(path), script, disposable)
-            return
-        if not self.in_memory:
-            # 파일이 사라진 경로를 SQLite가 자동으로 다시 만드는 것을 막는다.
-            target = Path(path).absolute()
+        target = Path(path).absolute()
+        if self.in_memory:
+            create = True
+        elif create:
             try:
-                for suffix in ("-wal", "-shm", "-journal"):
-                    sidecar = Path(str(target) + suffix)
-                    if sidecar.exists() or sidecar.is_symlink():
-                        raise IncompatibleDatabase("기존 SQLite 부속 파일이 있습니다.")
-                with target.open("xb"):
-                    pass
+                target.open("xb").close()
             except OSError as exc:
-                raise IncompatibleDatabase("전용 빈 경로에서만 새 DB를 만들 수 있습니다.") from exc
-            uri = target.as_uri() + "?mode=rw"
+                raise IncompatibleDatabase("A new database needs a path where no file exists yet.") from exc
         else:
-            uri = ":memory:"
-        self._db = sqlite3.connect(uri, uri=not self.in_memory, timeout=30,
-                                   isolation_level=None, check_same_thread=False)
+            check_existing(target)
+        self._db = sqlite3.connect(
+            # "rw" and not "rwc": a file that disappeared must not come back empty.
+            ":memory:" if self.in_memory else target.as_uri() + "?mode=rw",
+            uri=not self.in_memory, timeout=30, isolation_level=None, check_same_thread=False,
+        )
         try:
-            if disposable:
-                self._db.execute("PRAGMA journal_mode = WAL")
-                self._db.execute("PRAGMA synchronous = NORMAL")
-            else:
-                self._db.execute("PRAGMA synchronous = FULL")
-            self._db.executescript(f"BEGIN IMMEDIATE; {script} COMMIT;")
+            self._db.execute(f"PRAGMA synchronous = {'NORMAL' if disposable else 'FULL'}")
+            if create:
+                script = SCHEMA + ledger.SCHEMA + (DEMO_SCHEMA if disposable else ledger.APPEND_ONLY_TRIGGERS)
+                self._db.executescript(f"BEGIN IMMEDIATE; {script} PRAGMA user_version = {FORMAT}; COMMIT;")
+                if disposable:
+                    # After the tables, so that the version is in the main file from the start.
+                    self._db.execute("PRAGMA journal_mode = WAL")
         except BaseException:
             self._db.close()
             raise

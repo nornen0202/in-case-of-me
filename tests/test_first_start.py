@@ -1,10 +1,13 @@
 """Offline first start. Never call the deployment client."""
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from app.settings import Settings
+from core.clock import SystemClock
 from core.compat import IncompatibleDatabase
+from core.engine import Engine
 from core.store import Store
 from ops.deploy import setup_script
 from ops.prepare_synthetic import prepare
@@ -33,8 +36,9 @@ def test_new_synthetic_only(target, empty):
     prepare()
     settings = Settings.from_env()
     assert set(target.iterdir()) == {settings.database, settings.demo_database}
-    for path, demo in ((settings.database, False), (settings.demo_database, True)):
-        Store(path, disposable=demo).close()
+    Store(settings.demo_database, disposable=True).close()
+    with closing(Store(settings.database)) as store:
+        assert Engine(store, SystemClock()).household_ids() == ["winters"]
     before = {p: p.read_bytes() for p in target.iterdir()}
     with pytest.raises(IncompatibleDatabase):
         prepare()

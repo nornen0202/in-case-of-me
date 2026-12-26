@@ -16,7 +16,7 @@ class Settings:
         from core.compat import require
 
         directory = Path(env.get("ICM_DATA_DIR") or "")
-        require(directory.is_absolute())
+        require(directory.is_absolute(), "ICM_DATA_DIR has to be an absolute path.")
         return cls(
             directory,
             (env.get("ICM_BASE_URL") or cls.base_url).rstrip("/"),
