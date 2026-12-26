@@ -11,3 +11,9 @@ data/
 .env.*
 node_modules/
 eval/private/
+.cache/
+*.egg-info/
+data-*/
+*.sqlite-wal
+*.sqlite-shm
+.pytest_tmp*/
