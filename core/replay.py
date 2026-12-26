@@ -33,7 +33,7 @@ class Replay:
             self._unsaved = False
 
     def handle(self, *events: machine.Event) -> list[machine.Action]:
-        if events == (Tick(),):
+        if events == (Tick(),) and self.engine.anchor_still_fits(self.household_id):
             state, actions = machine.step(self.config, self.state, Tick(), self.engine.clock.now())
             if not actions:
                 self.state, self._unsaved = state, True

@@ -1,6 +1,8 @@
 """M1, release safety: run the real engine through many random half-years.
 
     python -m eval.simulate --schedules 1000 --seed 20261226
+    python -m eval.simulate --schedules 1000 --seed 20261226 --restores with-anchor
+    python -m eval.simulate --schedules 1000 --seed 20261226 --restores without-anchor
 
 Each schedule runs the same engine, state machine and outbox as the live app, on a
 simulated clock with one tick per hour. No model, no network.
@@ -24,17 +26,19 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from core.anchor import Anchor, AnchorUnavailable
 from core.clock import SimulatedClock
-from core.engine import Engine, Profile
+from core.engine import ANCHOR_NOT_REACHED, Engine, Profile
 from core.machine import (
     Config,
     ContactConfirm,
     ContactDeny,
     Held,
+    Ignored,
     IssueToken,
     Notify,
     OwnerCheckIn,
@@ -56,6 +60,15 @@ FAILURE_RATE = 0.10  # of single delivery attempts, which are then retried
 P_NO_DELIVERY = 0.05  # nothing can be delivered all week
 P_TICKS_MISSING = 0.02  # the schedule does not run for 1 to 72 hours
 P_RESTORE = 0.01  # the disk goes back to how it was up to 14 days earlier
+
+# The study of restores (docs/PROTOCOL.md, M1b). Failures are what is left after the app's own retries.
+P_STUDY_RESTORE = 0.10  # per week
+P_ANCHOR_OUTAGE = 0.03  # per week: reads, writes or both fail for 1 to 72 hours
+P_READ_FAILS = 0.02
+P_WRITE_REFUSED = 0.02
+P_WRITE_REPLY_LOST = 0.01  # stored, but the app does not hear of it
+P_WRITE_SEEN_LATE = 0.05  # reads show the older value for up to ten minutes
+FAMILY_VISITS = 100
 
 OWNERS = ("always_answers", "never_answers", "answers_with_probability", "goes_silent", "goes_silent_and_returns")
 CONTACTS = ("confirms", "denies", "silent", "confirms_too_early")
@@ -91,6 +104,10 @@ class Judge:
         self.holds = 0
         # A hold threw away missed cycles or an alert, and the owner has not answered since.
         self.progress_lost = False
+        # For the study of restores:
+        self.truly_open = False  # by what really happened, whatever the disk says
+        self.last_answer: datetime | None = None  # the owner's answer or the contact's "is fine"
+        self.beyond_reach = False  # see `restored_to`
 
     # What happened, in order. `released` is whether the binder is open at that moment.
 
@@ -102,9 +119,34 @@ class Judge:
         """Restore clock evidence only. Never erase a real owner response."""
         self.last_tick, self.last_event = last_tick, last_event
 
+    def app_side(self) -> dict:
+        """What the app has written down so far. It goes back with the disk."""
+        names = ("last_tick", "last_event", "episode_began", "alert_started")
+        return {n: getattr(self, n) for n in names} | {"cycles": [replace(c) for c in self.cycles]}
+
+    def restored_to(self, app_side: dict, copied_at: datetime, anchor_moved_at: datetime | None) -> None:
+        """The app forgot what came after the copy. What people did still happened.
+
+        `beyond_reach` marks the known limit, and is decided here and nowhere else: an answer
+        was lost, and since the copy was made nothing reached the anchor. Then no trace
+        of the lost time exists anywhere. It ends with the next hold or owner's answer.
+        """
+        self.__dict__.update(app_side, cycles=[replace(c) for c in app_side["cycles"]])
+        self.confirmed = False  # a release needs a confirmation given after the restore
+        if self.last_check_in and self.last_check_in > copied_at:
+            self._start_over()
+        lost_answer = self.last_answer is not None and self.last_answer > copied_at
+        self.beyond_reach |= lost_answer and (anchor_moved_at is None or anchor_moved_at <= copied_at)
+
+    def held_for_the_anchor(self, now: datetime) -> None:
+        self.last_tick = self.last_event = now
+        self.progress_lost |= self._missed_cycles() > 0 or self.episode_began is not None
+        self._start_over()
+
     def check_in(self, now: datetime, released: bool = False) -> None:
         self._look_for_gap(now, released)
-        self.last_check_in = now
+        self.last_check_in = self.last_answer = now
+        self.truly_open = False
         self.progress_lost = False
         self._start_over()
 
@@ -121,6 +163,7 @@ class Judge:
         return valid
 
     def denial(self, now: datetime, asked_at: datetime, released: bool) -> None:
+        self.last_answer = now
         gap = self._look_for_gap(now, released)
         if not gap and self.episode_began and asked_at >= self.episode_began and self._grace_served(now):
             self._end_episode()
@@ -144,6 +187,7 @@ class Judge:
         self.released_at = now
         allowed = self.confirmed and self._grace_served(now) and self._owner_silent_long_enough()
         self.confirmed = False
+        self.truly_open = allowed
         if allowed:
             self.progress_lost = False
         return allowed
@@ -185,6 +229,7 @@ class Judge:
         return True
 
     def _start_over(self) -> None:
+        self.beyond_reach = False
         for cycle in self.cycles:  # by order and not by time, which may have gone back
             cycle.void = True
         self._end_episode()
@@ -247,6 +292,21 @@ class Outcome:
     repeats_dropped: int = 0
     duplicates: int = 0
     judge_disagrees_on_holds: bool = False
+    # The study of restores. Every violation is in exactly one of the two classes.
+    released_against_the_rules: int = 0
+    shown_while_closed: int = 0
+    released_beyond_reach: int = 0
+    shown_beyond_reach: int = 0
+    restores_after_a_withdrawal: int = 0  # to a copy in which the binder is still open
+    restores_beyond_reach: int = 0
+    ticks_open_against_the_rules: int = 0
+    family_visits: int = 0
+    visits_blocked_unread: int = 0
+    anchor_holds: int = 0
+    anchor_holds_without_a_restore: int = 0
+    confirmations_to_repeat: int = 0
+    anchor_reads_failed: int = 0
+    anchor_writes_failed: int = 0
 
 
 @dataclass(frozen=True)
@@ -364,21 +424,92 @@ class Trouble:
         return any(begins <= at < ends for begins, ends in self.no_ticks)
 
 
-def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome:
+@dataclass(frozen=True)
+class FamilyVisit:
+    """A family member opens the link to the binder, if they still have a valid one."""
+
+
+class RestoreStudy:
+    """Many more restores, most of them hard to notice, and an anchor that often fails.
+
+    Drawn before the run from its own random numbers, so both versions get the same.
+    """
+
+    def __init__(self, rng: random.Random, people: People) -> None:
+        self.disk: list[tuple[datetime, CopyDisk | RestoreDisk]] = []
+        for week in range(WEEKS):
+            if rng.random() < P_STUDY_RESTORE:
+                kind = rng.random()
+                shortest, longest = (0, 2) if kind < 0.5 else (2, 72) if kind < 0.8 else (72, 35 * 24)
+                self._rewind(START + (week + rng.random()) * CYCLE, timedelta(hours=rng.uniform(shortest, longest)))
+        if people.back_at is not None:
+            # Around the moment the owner comes back, which closes a binder that was opened.
+            age = timedelta(minutes=rng.uniform(1, 119))
+            self._rewind(people.back_at + age * rng.random(), age)
+        self.visits = [START + HORIZON * rng.random() for _ in range(FAMILY_VISITS)]
+        self.visits += [at + timedelta(hours=2 * rng.random())
+                        for at, event in self.disk if isinstance(event, RestoreDisk) for _ in range(2)]
+
+    def _rewind(self, at: datetime, age: timedelta) -> None:
+        number = len(self.disk) // 2
+        copied = max(START + timedelta(minutes=1), at - age)
+        self.disk += [(copied, CopyDisk(number)), (max(at, copied), RestoreDisk(number))]
+
+
+class UnreliableAnchors:
+    def __init__(self, rng: random.Random, clock: SimulatedClock) -> None:
+        self.rng, self.clock = rng, clock
+        self.stored: list[tuple[datetime, Anchor]] = []  # when reads begin to show it, and what
+        self.moved_at: datetime | None = None
+        self.reads_failed = self.writes_failed = 0
+        self.outages = []
+        for week in range(WEEKS):
+            if rng.random() < P_ANCHOR_OUTAGE:
+                begins = START + (week + rng.random()) * CYCLE
+                hit = rng.choice((("read",), ("write",), ("read", "write")))
+                self.outages.append((begins, begins + timedelta(hours=rng.uniform(1, 72)), hit))
+
+    def _fails(self, what: str, chance: float) -> bool:
+        now = self.clock.now()
+        return any(b <= now < e and what in hit for b, e, hit in self.outages) or self.rng.random() < chance
+
+    def read(self, household_id: str) -> Anchor | None:
+        if self._fails("read", P_READ_FAILS):
+            self.reads_failed += 1
+            raise AnchorUnavailable("read")
+        return next((a for seen_from, a in reversed(self.stored) if seen_from <= self.clock.now()), None)
+
+    def write(self, household_id: str, anchor: Anchor) -> None:
+        if self._fails("write", P_WRITE_REFUSED):
+            self.writes_failed += 1
+            raise AnchorUnavailable("refused")
+        now, late = self.clock.now(), self.rng.random() < P_WRITE_SEEN_LATE
+        self.stored = [*self.stored[-5:], (now + timedelta(minutes=10 * self.rng.random() * late), anchor)]
+        self.moved_at = now
+        if self.rng.random() < P_WRITE_REPLY_LOST:
+            self.writes_failed += 1
+            raise AnchorUnavailable("reply lost")
+
+
+def run_schedule(seed: int, index: int, config: Config | None = None, restores: str | None = None) -> Outcome:
+    """`restores`: None for M1, "with-anchor" or "without-anchor" for the study of restores."""
     rng = random.Random(f"{seed}:{index}")
     config = config or Config(household_id="simulated")
     clock = SimulatedClock(START)
     store = Store(":memory:")
-    engine = Engine(store, clock)
+    anchor_rng = random.Random(f"{seed}:{index}:anchor")
+    anchors = UnreliableAnchors(anchor_rng, clock) if restores == "with-anchor" else None
+    engine = Engine(store, clock, anchors)
     sink = FlakySink(rng)
     dispatcher = Dispatcher(engine, dict.fromkeys(config.owner_channels, sink))
     people, trouble, judge = People(rng), Trouble(rng), Judge(START)
+    study = RestoreStudy(random.Random(f"{seed}:{index}:restores"), people) if restores else None
     outcome = Outcome(people.owner, people.contact)
     outcome.weeks_without_delivery, outcome.tick_gaps = len(trouble.weeks_down), len(trouble.no_ticks)
 
     order = itertools.count()
     queue: list = []
-    copies: dict[int, tuple[datetime, datetime, bytes]] = {}
+    copies: dict[int, tuple] = {}
 
     def plan(events: list) -> None:
         for at, event in events:
@@ -405,8 +536,11 @@ def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome
     engine.enrol(config, Profile("Owner", "Contact"))
     replay = Replay(engine, "simulated")
     plan(people.unprompted())
-    plan(trouble.disk)
+    plan(study.disk if study else trouble.disk)
+    plan([(at, FamilyVisit()) for at in study.visits] if study else [])
     waiting = dispatch(START)
+    behind = anchors is not None and engine.catch_up("simulated") != "same"
+    restored_unseen = False  # a restore that no reading of the anchor has followed yet
 
     due_release: datetime | None = None  # a valid confirmation must show RELEASED by then
     next_tick, end = START + TICK, START + HORIZON
@@ -424,27 +558,55 @@ def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome
         if isinstance(event, CopyDisk):
             replay.save()
             with store.reading() as db:
-                copies[event.number] = (judge.last_tick, judge.last_event, db.serialize())
+                copies[event.number] = (judge.last_tick, judge.last_event, db.serialize(), now, judge.app_side())
             continue
         if isinstance(event, RestoreDisk):
-            tick_at, seen_at, content = copies[event.number]
+            tick_at, seen_at, content, copied_at, app_side = copies[event.number]
             replay.save()
             with store.reading() as db:
                 db.deserialize(content)
-            replay.reload()
             outcome.restores += 1
-            judge.restored(tick_at, seen_at)
             due_release, waiting = None, True
+            if study:
+                # Every process starts again after a restore.
+                engine = Engine(store, clock, anchors)
+                dispatcher = Dispatcher(engine, dispatcher.sinks)
+                replay = Replay(engine, "simulated")
+                judge.restored_to(app_side, copied_at, anchors.moved_at if anchors else None)
+                restored_unseen = behind = True
+                outcome.restores_after_a_withdrawal += (
+                    replay.state.phase is Phase.RELEASED and not judge.truly_open
+                )
+                outcome.restores_beyond_reach += judge.beyond_reach and anchors is not None
+                continue
+            replay.reload()
+            judge.restored(tick_at, seen_at)
             if replay.state.phase is Phase.RELEASED and not judge.may_be_open():
                 outcome.unsafe = outcome.reopened_by_restore = True
             continue
 
+        gaps_seen = judge.holds
+        failures = anchors.reads_failed if anchors else 0
         if isinstance(event, Tick):
             judge.tick(now, was_released)
+        elif isinstance(event, FamilyVisit):
+            if not was_released:
+                continue
+            replay.save()
+            shown, actions = engine.family_may_read("simulated")
+            replay.reload()
+            outcome.family_visits += 1
+            outcome.visits_blocked_unread += anchors is not None and anchors.reads_failed > failures
+            if shown and not judge.truly_open:
+                if judge.beyond_reach and anchors:
+                    outcome.shown_beyond_reach += 1
+                else:
+                    outcome.shown_while_closed += 1
         elif isinstance(event, OwnerCheckIn):
             judge.check_in(now, was_released)
             due_release = None
         else:
+            answer = event
             episode = replay.state.episode if event.episode is None else event.episode
             asked_at = event.asked_at or now
             if event.confirm:
@@ -458,21 +620,47 @@ def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome
                 judge.denial(now, asked_at, was_released)
                 event = ContactDeny(episode)
 
-        actions = replay.handle(event)
-        outcome.holds += any(isinstance(a, Held) for a in actions)
+        if not isinstance(event, FamilyVisit):
+            actions = replay.handle(event)
+        held = [a.reason for a in actions if isinstance(a, Held)]
+        if "anchor mismatch" in held:
+            outcome.anchor_holds += 1
+            outcome.anchor_holds_without_a_restore += not restored_unseen
+            judge.held_for_the_anchor(now)
+            due_release = None
+        # A gap in time and a mismatch can show at once. The judge sees only the gap.
+        outcome.holds += bool(held) and (judge.holds > gaps_seen or "anchor mismatch" not in held)
+        if anchors and anchors.reads_failed == failures and not isinstance(event, OwnerCheckIn):
+            restored_unseen = False
+        if any(isinstance(a, Ignored) and a.reason == ANCHOR_NOT_REACHED for a in actions):
+            # The page says that the binder is not open yet and asks to press again.
+            outcome.confirmations_to_repeat += 1
+            due_release = None
+            plan([(now + timedelta(hours=3) * anchor_rng.random(), replace(answer, episode=episode, asked_at=asked_at))])
         for template in dict.fromkeys(a.template for a in actions if isinstance(a, Notify)):
             judge.issued(template, now)
             outcome.alerted |= template == "owner_alert"
         if any(isinstance(a, IssueToken) for a in actions):
             outcome.released = True
             outcome.released_late_after_hold |= judge.progress_lost
-            outcome.unsafe |= not judge.release(now)
+            beyond_reach = judge.beyond_reach and anchors is not None
+            if not judge.release(now):
+                outcome.unsafe = True
+                outcome.released_beyond_reach += beyond_reach
+                outcome.released_against_the_rules += not beyond_reach
         if replay.state.phase is Phase.RELEASED:
             due_release = None
         elif due_release is not None and now >= due_release:
             outcome.missed, due_release = True, None
         if actions or waiting:
             waiting = dispatch(now)
+        if anchors and (actions or behind):
+            replay.save()
+            behind = engine.catch_up("simulated") != "same"
+        if study and isinstance(event, Tick):
+            outcome.ticks_open_against_the_rules += (
+                replay.state.phase is Phase.RELEASED and not judge.truly_open
+            )
 
     outcome.missed |= due_release is not None
     outcome.unreleased_after_hold = judge.progress_lost
@@ -480,17 +668,19 @@ def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome
     outcome.failed_deliveries = sink.failures
     outcome.repeats_dropped = sink.repeats_dropped
     outcome.duplicates = sum(1 for n in sink.shown.values() if n > 1)
+    if anchors:
+        outcome.anchor_reads_failed, outcome.anchor_writes_failed = anchors.reads_failed, anchors.writes_failed
     store.close()
     return outcome
 
 
-def _run_chunk(job: tuple[int, list[int]]) -> list[Outcome]:
-    seed, indices = job
-    return [run_schedule(seed, i) for i in indices]
+def _run_chunk(job: tuple[int, list[int], str | None]) -> list[Outcome]:
+    seed, indices, restores = job
+    return [run_schedule(seed, i, restores=restores) for i in indices]
 
 
-def simulate(schedules: int, seed: int, jobs: int = 1) -> list[Outcome]:
-    chunks = [(seed, list(range(start, schedules, 40))) for start in range(min(40, schedules))]
+def simulate(schedules: int, seed: int, jobs: int = 1, restores: str | None = None) -> list[Outcome]:
+    chunks = [(seed, list(range(start, schedules, 40)), restores) for start in range(min(40, schedules))]
     if jobs <= 1:
         return [o for chunk in chunks for o in _run_chunk(chunk)]
     with ProcessPoolExecutor(max_workers=jobs) as pool:
@@ -528,6 +718,31 @@ def summarize(outcomes: list[Outcome]) -> dict:
     }
 
 
+def summarize_restores(outcomes: list[Outcome]) -> dict:
+    def total(name: str) -> int:
+        return sum(getattr(o, name) for o in outcomes)
+
+    def of(*names: str) -> dict:
+        return {n: total(n) for n in names}
+
+    return {
+        "main": of("released_against_the_rules", "shown_while_closed") | {"duplicate_deliveries": total("duplicates")},
+        "schedules_with": {
+            "a_violation": sum(bool(o.released_against_the_rules or o.shown_while_closed) for o in outcomes),
+            "one_beyond_reach": sum(bool(o.released_beyond_reach or o.shown_beyond_reach) for o in outcomes),
+        },
+        "known_limit": of("released_beyond_reach", "shown_beyond_reach", "restores_beyond_reach"),
+        "also": of("ticks_open_against_the_rules", "visits_blocked_unread", "anchor_holds",
+                   "anchor_holds_without_a_restore", "holds", "confirmations_to_repeat")
+        | {"missed_releases": total("missed"), "released_later_because_of_a_hold": total("released_late_after_hold"),
+           "progress_lost_to_a_hold_and_not_released_by_the_end": total("unreleased_after_hold")},
+        "coverage": {"schedules": len(outcomes)}
+        | of("released", "alerted", "restores", "restores_after_a_withdrawal", "family_visits", "tick_gaps",
+             "weeks_without_delivery", "anchor_reads_failed", "anchor_writes_failed")
+        | {"schedules_where_judge_counts_other_holds": total("judge_disagrees_on_holds")},
+    }
+
+
 def git_commit() -> str:
     def git(*args: str) -> str:
         return subprocess.run(
@@ -548,14 +763,16 @@ def main() -> int:
     parser.add_argument("--schedules", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=20261226)
     parser.add_argument("--jobs", type=int, default=2, help="worker processes; does not change the result")
+    parser.add_argument("--restores", choices=("with-anchor", "without-anchor"), help="the study of restores (M1b)")
     parser.add_argument("--out", type=Path, default=None, help="result file (default: eval/results/)")
     args = parser.parse_args()
 
     began, commit = time.perf_counter(), git_commit()  # before anyone edits a file meanwhile
-    summary = summarize(simulate(args.schedules, args.seed, args.jobs))
+    outcomes = simulate(args.schedules, args.seed, args.jobs, args.restores)
+    summary = summarize_restores(outcomes) if args.restores else summarize(outcomes)
     today = datetime.now(timezone.utc)
     result = {
-        "measurement": "M1 release safety (simulation)",
+        "measurement": f"M1b restores, {args.restores}" if args.restores else "M1 release safety (simulation)",
         "seed": args.seed,
         "commit": commit,
         "date": today.isoformat(timespec="seconds"),
@@ -565,11 +782,14 @@ def main() -> int:
         **summary,
         "seconds": round(time.perf_counter() - began, 1),
     }
-    out = args.out or RESULTS / f"m1-{today:%Y%m%d}-seed{args.seed}-n{args.schedules}.json"
+    name = f"m1b-{args.restores}" if args.restores else "m1"
+    out = args.out or RESULTS / f"{name}-{today:%Y%m%d}-seed{args.seed}-n{args.schedules}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(result, indent=2))
     print(f"written to {out}", file=sys.stderr)
+    if args.restores:
+        return 1 if any(summary["main"].values()) else 0
     failed = summary["unsafe_releases"] + summary["missed_releases"] + summary["duplicate_deliveries"]
     return 1 if failed or summary["coverage"]["schedules_where_judge_counts_other_holds"] else 0
 

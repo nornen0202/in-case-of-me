@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from core import ledger, machine
+from core import anchor, ledger, machine
+from core.anchor import Anchor, Anchors, AnchorUnavailable, Finding
 from core.clock import Clock
-from core.machine import Config, Event, Phase, State
+from core.machine import Config, Event, Ignored, LedgerMismatch, Phase, State, Tick
 from core.store import Store
 
 
@@ -39,14 +40,21 @@ class TokenInfo:
     recipient: str
 
 
+ANCHOR_NOT_REACHED = "the copy of the ledger outside could not be reached"
+
+
 class UnknownHousehold(LookupError):
     pass
 
 
 class Engine:
-    def __init__(self, store: Store, clock: Clock) -> None:
+    def __init__(self, store: Store, clock: Clock, anchors: Anchors | None = None) -> None:
+        """Without `anchors` (the try-it page), only a gap in time shows a restore."""
         self.store = store
         self.clock = clock
+        self.anchors = anchors
+        self._agreed: dict[str, Anchor] = {}  # what the anchor was when it last fitted this ledger
+        self._missing: set[str] = set()  # held because the anchor was gone, so a new one is due
         self._decoded: tuple[str, str, Config, State] | None = None
 
     # --- Reading ---
@@ -121,11 +129,129 @@ class Engine:
                 if not fresh:
                     return before, []
             state, actions = machine.step_all(config, before, events, now)
+            settled: list[machine.Action] = []
+            ticking = Tick() in events
+            if self.anchors and (ticking or _is_forward(before, state)):
+                finding, outside = self._look_outside(db, household_id)
+                if finding is Finding.MISMATCH:
+                    before, settled = self._settle_mismatch(db, config, before, outside, now)
+                    state, actions = machine.step_all(config, before, events, now)
+                elif _is_forward(before, state):
+                    if finding and self._save_with_anchor(db, config, events, state, actions, now):
+                        return state, actions
+                    # Not now. The next tick, or the contact's next press, tries again. Nothing
+                    # remembers this one as a confirmation, and its form can be sent again.
+                    db.execute(
+                        "DELETE FROM requests WHERE household_id = ? AND request_id = ?", (household_id, request_id)
+                    )
+                    state = replace(before, last_seen_at=now, last_tick_at=now if ticking else before.last_tick_at)
+                    actions = [] if ticking else [Ignored(ANCHOR_NOT_REACHED)]
             self._save(db, household_id, state)
-            if actions or any(not isinstance(e, machine.Tick) for e in events):
+            if actions or any(not isinstance(e, Tick) for e in events):
                 # A tick that did nothing only moves `last_tick_at`. It gets no ledger row.
-                self._apply(db, config, "+".join(type(e).__name__ for e in events), state, actions, now)
+                self._apply(db, config, _kind(events), state, actions, now)
+        return state, settled + actions
+
+    def family_may_read(self, household_id: str) -> tuple[bool, list[machine.Action]]:
+        """Asked each time a family member opens the binder: only while the anchor fits.
+
+        If it cannot be read, nothing changes and nothing is shown. The second value is what
+        a mismatch led to.
+        """
+        with self.store.transaction() as db:
+            config, state = self._load(db, household_id)
+            if state.phase is not Phase.RELEASED or not self.anchors:
+                return state.phase is Phase.RELEASED, []
+            finding, outside = self._look_outside(db, household_id)
+            if finding is Finding.MISMATCH:
+                return False, self._settle_mismatch(db, config, state, outside, self.clock.now())[1]
+            return finding is not None, []
+
+    def _look_outside(self, db: sqlite3.Connection, household_id: str) -> tuple[Finding | None, Anchor | None]:
+        """What the anchor says about this ledger. None if it could not be read."""
+        try:
+            outside = self.anchors.read(household_id)
+        except AnchorUnavailable:
+            return None, None
+        finding = anchor.compare(db, household_id, outside)
+        if outside and finding is not Finding.MISMATCH:
+            self._agreed[household_id] = outside
+        return finding, outside
+
+    def _settle_mismatch(
+        self, db: sqlite3.Connection, config: Config, state: State, outside: Anchor | None, now: datetime
+    ) -> tuple[State, list[machine.Action]]:
+        """The only place that acts on a mismatch, whoever found it. `catch_up` tells the anchor."""
+        epoch = 1 + max(anchor.epoch_of(db, config.household_id), outside.epoch if outside else 0)
+        if outside is None:
+            self._missing.add(config.household_id)
+        if state.phase is Phase.RELEASED and outside and outside.phase == Phase.RELEASED:
+            # Open here and open there: nobody took it back, so the family keeps it.
+            ledger.append(db, config.household_id, now, anchor.REALIGNED, {"epoch": epoch})
+            return state, []
+        state, actions = machine.step(config, state, LedgerMismatch(), now)
+        self._save(db, config.household_id, state)
+        self._apply(db, config, anchor.HELD, state, actions, now, {"epoch": epoch})
         return state, actions
+
+    def _save_with_anchor(
+        self, db: sqlite3.Connection, config: Config, events: tuple[Event, ...], state: State,
+        actions: list[machine.Action], now: datetime,
+    ) -> bool:
+        """Save a step towards opening the binder, but only if the anchor moves first."""
+        db.execute("SAVEPOINT step_forward")
+        try:
+            self._save(db, config.household_id, state)
+            self._apply(db, config, _kind(events), state, actions, now)
+            self._move_anchor(db, config.household_id, state, now)
+        except AnchorUnavailable:
+            db.execute("ROLLBACK TO step_forward")
+            return False
+        finally:
+            db.execute("RELEASE step_forward")
+        return True
+
+    def _move_anchor(self, db: sqlite3.Connection, household_id: str, state: State, now: datetime) -> None:
+        if not anchor.epoch_of(db, household_id):
+            ledger.append(db, household_id, now, anchor.STARTED, {"epoch": 1})
+        end = anchor.end_of(db, household_id, state.phase.value)
+        self.anchors.write(household_id, end)
+        self._agreed[household_id] = end
+        self._missing.discard(household_id)
+
+    def catch_up(self, household_id: str) -> str:
+        """Bring the anchor to the end of the ledger, after everything else is saved.
+
+        Returns "same", or what is in the way: "unreadable", "behind" (it could not be
+        written) or "mismatch". A mismatch is left alone. Writing over it would destroy the
+        evidence that the next tick needs.
+        """
+        with self.store.transaction() as db:
+            _, state = self._load(db, household_id)
+            if self._agreed.get(household_id) == anchor.end_of(db, household_id, state.phase.value):
+                return Finding.SAME.value
+            finding, outside = self._look_outside(db, household_id)
+            if finding is None:
+                return "unreadable"
+            replaces_missing = outside is None and household_id in self._missing
+            if finding is Finding.SAME or (finding is Finding.MISMATCH and not replaces_missing):
+                return finding.value
+            db.execute("SAVEPOINT catch_up")
+            try:
+                self._move_anchor(db, household_id, state, self.clock.now())
+            except AnchorUnavailable:
+                db.execute("ROLLBACK TO catch_up")
+                return Finding.BEHIND.value
+            finally:
+                db.execute("RELEASE catch_up")
+        return Finding.SAME.value
+
+    def anchor_still_fits(self, household_id: str) -> bool:
+        """Whether a tick would find the anchor as it was last seen. Used by `core.replay`."""
+        try:
+            return not self.anchors or self.anchors.read(household_id) == self._agreed.get(household_id, ())
+        except AnchorUnavailable:
+            return False
 
     def record_delivery(self, household_id: str, key: str) -> State:
         """Mark a message as sent and let the state machine know, in one transaction."""
@@ -172,6 +298,7 @@ class Engine:
         state: State,
         actions: list[machine.Action],
         now: datetime,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         household_id = config.household_id
         for action in actions:
@@ -213,6 +340,7 @@ class Engine:
                 "actions": [
                     {"type": type(a).__name__, **{k: _dump(v) for k, v in asdict(a).items()}} for a in actions
                 ],
+                **(extra or {}),
             },
         )
 
@@ -226,6 +354,18 @@ class Engine:
         state = cached[3] if cached and cached[1] == state_text else _load_state(state_text)
         self._decoded = (config_text, state_text, config, state)
         return config, state
+
+
+def _kind(events: tuple[Event, ...]) -> str:
+    return "+".join(type(e).__name__ for e in events)
+
+
+def _is_forward(before: State, after: State) -> bool:
+    """Whether this change brings the opening of the binder closer."""
+    entered = after.phase is not before.phase and after.phase in (
+        Phase.ALERTING, Phase.AWAITING_CONFIRMATION, Phase.RELEASED
+    )
+    return entered or after.missed > before.missed
 
 
 def _enqueue(

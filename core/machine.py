@@ -14,7 +14,8 @@ The binder is released only when all three hold (docs/PROTOCOL.md, M1):
    delivered, with no owner check-in,
 3. the trusted contact confirmed this episode after that.
 
-If time looks wrong (the clock went back, or ticks are missing, as after a restore), the
+If time looks wrong (the clock went back, or ticks are missing, as after a restore), or if
+the copy of the ledger's end outside the Sprite says that the disk was taken back, the
 machine holds: it forgets every missed cycle, ends any alert or question under way, and
 starts again with a new cycle. A restore can erase the owner's answer, so nothing counted
 before it can be trusted. Nothing in here releases on a timer.
@@ -108,7 +109,12 @@ class Delivered:
     round: int
 
 
-Event = Tick | OwnerCheckIn | ContactConfirm | ContactDeny | Delivered
+@dataclass(frozen=True)
+class LedgerMismatch:
+    """The copy of the ledger's end outside the Sprite says that this disk was taken back."""
+
+
+Event = Tick | OwnerCheckIn | ContactConfirm | ContactDeny | Delivered | LedgerMismatch
 
 
 # --- Actions --------------------------------------------------------------
@@ -208,7 +214,11 @@ def start(config: Config, now: datetime) -> tuple[State, list[Action]]:
 def step(config: Config, state: State, event: Event, now: datetime) -> tuple[State, list[Action]]:
     now = _utc(now)
     problem = _time_problem(config, state, now)
-    if problem and state.phase is not Phase.RELEASED:
+    if isinstance(event, LedgerMismatch):
+        # Unlike a gap, this closes an open binder too: `core.engine` sends it only if the
+        # copy outside does not say that the binder is open.
+        state, actions = _hold(config, state, "anchor mismatch", now)
+    elif problem and state.phase is not Phase.RELEASED:
         state, actions = _hold(config, state, problem, now)
         if isinstance(event, OwnerCheckIn):
             state, _ = _on_owner_check_in(config, state, now)

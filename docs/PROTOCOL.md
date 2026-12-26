@@ -151,3 +151,26 @@ The way of answering stays as it was. A change after seeing these results would 
 - q24, counted as correct by the rules, which look at the quote. The sentence of the answer breaks off in the middle ("and the writer ("). Cause not confirmed: the reply as the model sent it was not kept.
 
 The six buttons of the try-it page show answers from these files as they were recorded: `tune-02` from the tuning run and q23, q12, q13, q15 and q20 from the test run. No question was asked again. `demo/answers.json` names the source of each, and tests compare them letter by letter. The lead picked them after the scoring, so they are examples and say nothing about how often answers are right. The table does.
+
+### 2026-12-27, M1b: restores and the copy of the ledger's end outside the Sprite, written before the run
+
+Nothing inside a Sprite shows for certain that a checkpoint was restored (V5). From this version on, the end of the ledger is also kept in Pinecone, and compared with the disk (DESIGN.md, "The anchor"). M1b measures what that changes. M1 itself stays as it is.
+
+- Tool: `python -m eval.simulate --schedules 1000 --seed 20261226 --restores with-anchor`, and the same with `without-anchor`. The second runs the rules of `1163351`: no anchor and no check when the family opens the binder. Owners, contacts, failed deliveries, weeks without delivery and missing ticks are drawn as in M1. Both versions get the same restores, copies and family visits. They are drawn beforehand from random numbers of their own.
+- Restores, instead of the 1% in M1: in 10% of the weeks. Half of the copies are 0 to 2 hours old, 30% 2 hours to 3 days, 20% 3 to 35 days. For every owner who comes back, one more: a copy from 1 to 119 minutes before a restore, with the owner's return in between.
+- The anchor, after the app's own retries: 2% of the reads fail, 2% of the writes are refused, 1% are stored without a reply, 5% are seen by reads only after up to 10 minutes, and in 3% of the weeks reads, writes or both fail for 1 to 72 hours. Measured before: a write was seen after 0.1 to 0.75 seconds, and no read went back to an older value.
+- The family opens its link at 100 random times, and twice within two hours after each restore.
+- A contact who is told that the binder is not open yet presses again within three hours.
+- "What really happened" is the history without the restore: a release counts until the owner answers, whatever the disk says.
+
+Main result. All three have to be 0 with the anchor:
+
+- (a) released against the rules: the engine opens the binder although the conditions of M1 do not hold by what really happened, or without a confirmation given after the last restore,
+- (b) shown while closed: a family visit gets the documents although the binder is not open by what really happened,
+- duplicate deliveries, as in M1.
+
+The known limit, counted apart. The class is decided in code at the moment of the restore (`Judge.restored_to`), before anything follows from it: an answer of the owner, or the contact's "is fine", came after the copy was made, and since the copy nothing reached the anchor. Then no trace of the lost time exists anywhere. The class ends with the next hold or the owner's next answer. Violations (a) and (b) inside it are reported as they are, but not in the main result.
+
+Also reported, without a target: ticks that end with a binder open that should be closed, visits blocked because the anchor could not be read, holds because of the anchor, those of them without a restore (the anchor was ahead after a lost reply), confirmations that had to be repeated, missed releases, later releases, and progress lost and not released by the end.
+
+If the version without the anchor shows no violation, the restores were too weak a test, and that is reported. While the simulator was written, it was tried on another seed (99) to find faults in it. The seed above was not run with these settings before this text was committed.

@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 
 from core.machine import Config
-from eval.simulate import run_schedule, simulate, summarize
+from eval.simulate import run_schedule, simulate, summarize, summarize_restores
 
 
 def test_a_small_run_is_clean_and_repeatable():
@@ -100,3 +100,22 @@ def test_m1_counts_an_ignored_valid_confirmation_for_any_owner_type(monkeypatch)
     monkeypatch.setattr(Engine, "handle", drop_confirmation)
     outcome = run_schedule(42, 0)
     assert outcome.missed and outcome.eligible_for_release and not outcome.released
+
+
+def test_the_study_of_restores_tells_the_two_versions_apart():
+    # Schedules in which the owner takes a release back, from the throwaway seed 99.
+    indices = (71, 130, 369, 376)
+    before = summarize_restores([run_schedule(99, i, restores="without-anchor") for i in indices])
+    after = summarize_restores([run_schedule(99, i, restores="with-anchor") for i in indices])
+    assert before["main"]["shown_while_closed"] > 0 and before["main"]["released_against_the_rules"] > 0
+    assert after["main"] == {"released_against_the_rules": 0, "shown_while_closed": 0, "duplicate_deliveries": 0}
+    assert after["known_limit"]["shown_beyond_reach"] > 0  # these four were picked for it
+    assert before["coverage"]["restores"] == after["coverage"]["restores"]
+
+
+def test_the_study_notices_an_anchor_that_is_not_compared(monkeypatch):
+    from core import anchor
+
+    monkeypatch.setattr(anchor, "compare", lambda *a: anchor.Finding.BEHIND)
+    outcomes = [run_schedule(99, i, restores="with-anchor") for i in range(120)]
+    assert summarize_restores(outcomes)["main"]["shown_while_closed"] > 0
