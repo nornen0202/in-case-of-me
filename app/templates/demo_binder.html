@@ -3,9 +3,35 @@
 {% block main %}
 <p><a href="/demo">Back to the demo</a></p>
 <h1>Evelyn's family binder</h1>
-<p class="note">Asking questions is not connected yet. You can read the documents.</p>
-<ul>
-{% for d in documents %}<li><a href="/demo/binder?document={{ d.name }}">{{ d.title }}</a></li>{% endfor %}
-</ul>
-{% if opened %}<article><pre>{{ opened.text }}</pre></article>{% endif %}
+<section>
+  <h2>Ask the binder</h2>
+  <form method="get" action="/demo/binder" class="stack">
+  {% for id, text in questions.items() %}
+    <button name="question" value="{{ id }}" class="plain"{% if id == asked %} aria-current="true"{% endif %}>{{ text }}</button>
+  {% endfor %}
+  </form>
+  {% if reply %}
+  <div class="status" id="answer" role="status" data-verdict="{{ reply.answer.verdict.value }}">
+    <h3>{{ reply.question }}</h3>
+    {% if reply.answer.citations %}
+      {% for line in reply.answer.text.split("\n") %}
+      {% set source = reply.answer.citations[loop.index0] %}
+      <blockquote>{{ line }}
+        <footer class="meta">From <a href="/demo/binder?document={{ source.document }}">{{ source.title }}</a></footer>
+      </blockquote>
+      {% endfor %}
+    {% else %}
+    <p>{{ reply.answer.text }}</p>
+    {% endif %}
+    <p class="note">Extractive answer: these lines are copied from the documents, not written by a model. Searched with {{ reply.searched_with }}.</p>
+  </div>
+  {% endif %}
+</section>
+<section>
+  <h2>All documents</h2>
+  <ul>
+  {% for d in documents %}<li><a href="/demo/binder?document={{ d.name }}">{{ d.title }}</a></li>{% endfor %}
+  </ul>
+  {% if opened %}<article><pre>{{ opened.text }}</pre></article>{% endif %}
+</section>
 {% endblock %}

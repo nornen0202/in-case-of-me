@@ -64,18 +64,6 @@ DEMO_SCHEMA = """
 CREATE TABLE IF NOT EXISTS demo_sessions (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, simulated_now TEXT NOT NULL, last_used TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS demo_messages (
-    position INTEGER PRIMARY KEY AUTOINCREMENT,
-    key TEXT NOT NULL UNIQUE,
-    session_id TEXT NOT NULL,
-    at TEXT NOT NULL,
-    channel TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    template TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    body TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS demo_messages_by_session ON demo_messages (session_id);
 """
 
 

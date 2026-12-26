@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
+{% block title %}Your messages{% endblock %}
+{% block main %}
+<h1>Messages for you</h1>
+{% if binder_token %}
+<p><a class="button" href="/f/{{ binder_token }}">Open {{ profile.owner_name }}'s family binder</a></p>
+{% else %}
+<p>{{ profile.owner_name }}'s family binder is closed.</p>
+{% endif %}
+{{ parts.inbox(letters) }}
+{% endblock %}

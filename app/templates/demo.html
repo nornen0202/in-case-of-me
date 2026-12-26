@@ -1,13 +1,9 @@
 {% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
 {% block title %}Try it: the Winters{% endblock %}
-{% macro card(m) %}
-<li>
-  <p class="meta">To {{ names[m.recipient] }} · {{ m.at | moment }}</p>
-  <p><strong>{{ m.subject }}</strong><br>{{ m.body }}</p>
-</li>
-{% endmacro %}
 {% macro act(action, label, class="") %}
 <form method="post" action="/demo/act">
+{{ parts.request_id() }}
 <input type="hidden" name="episode" value="{{ view.state.episode }}">
 <button name="action" value="{{ action }}" class="{{ class }}">{{ label }}</button></form>
 {% endmacro %}
@@ -21,11 +17,13 @@ They are made up. <strong>Messages on this page are only shown here. Nothing is 
   <h2 id="phase" data-phase="{{ view.state.phase.value }}">{{ phase_text[view.state.phase] }}</h2>
   <p>Missed check-ins in a row: {{ view.state.missed }} of 3</p>
   <form method="post" action="/demo/skip" class="row">
+    {{ parts.request_id() }}
     <button name="days" value="21">Skip 3 weeks</button>
     <button name="days" value="7">Skip 1 week</button>
     <button name="days" value="3">Skip 3 days</button>
   </form>
   <form method="post" action="/demo/restart"><button class="plain">Start over</button></form>
+  <p class="note">This is your own copy. It is deleted after 30 minutes without use.</p>
 </section>
 
 {% if view.state.phase.value == "RELEASED" %}
@@ -37,24 +35,20 @@ They are made up. <strong>Messages on this page are only shown here. Nothing is 
 
 <div class="columns">
 <section>
-  <h2>Evelyn's phone</h2>
+  <h2>Evelyn's inbox</h2>
   {{ act("check_in", "I'm here") }}
-  <ul class="messages" id="phone">
-  {% for m in view.messages if m.channel == "push" %}{{ card(m) }}{% endfor %}
-  </ul>
+  {{ parts.inbox(view.inboxes.owner, "inbox-owner") }}
 </section>
 <section>
-  <h2>Mailbox</h2>
-  <p class="meta">Everyone's mail in one place, newest first.</p>
-  <ul class="messages" id="mail">
-  {% for m in view.messages if m.channel == "email" %}{{ card(m) }}{% else %}<li>No mail yet.</li>{% endfor %}
-  </ul>
-</section>
-<section>
-  <h2>Ruth's answer</h2>
-  <p>Try it early: before the three days of alerts are over, her answer is written down and changes nothing.</p>
+  <h2>Ruth's inbox</h2>
+  <p>Try answering early: before the three days of alerts are over, her answer is written down and changes nothing.</p>
   {{ act("deny", "Evelyn is fine") }}
   {{ act("confirm", "Evelyn cannot answer", "serious") }}
+  {{ parts.inbox(view.inboxes.contact, "inbox-contact") }}
+</section>
+<section>
+  <h2>Daniel's inbox</h2>
+  {{ parts.inbox(view.inboxes.daniel, "inbox-daniel") }}
 </section>
 <section>
   <h2>What was written down</h2>

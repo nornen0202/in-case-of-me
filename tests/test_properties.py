@@ -77,8 +77,8 @@ def replay(history):
     def deliver(state, actions):
         for a in actions:
             if isinstance(a, Notify) and delivers:
-                # 공개 상태에서 복귀한 직후에는 첫 철회 알림을 기록할 때
-                # 비로소 예약 공백을 발견할 수 있다. 새 회차의 알림도 검사한다.
+                # Right after a return from RELEASED, a gap in the schedule can first show up
+                # when the withdrawal message is recorded. Check the new cycle's notice too.
                 gap = judge._look_for_gap(now, state.phase is Phase.RELEASED)
                 state, more = step(CONFIG, state, Delivered(a.template, a.round), now)
                 if gap:

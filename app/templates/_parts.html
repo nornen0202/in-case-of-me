@@ -1,0 +1,14 @@
+{% macro request_id() %}<input type="hidden" name="request_id" value="{{ new_request_id() }}">{% endmacro %}
+
+{% macro inbox(letters, id="inbox") %}
+<ul class="messages" id="{{ id }}">
+{% for m in letters %}
+  <li>
+    <p class="meta">{{ m.at | moment }} UTC</p>
+    <p><strong>{{ m.subject }}</strong><br>{{ m.body }}</p>
+  </li>
+{% else %}
+  <li>No messages.</li>
+{% endfor %}
+</ul>
+{% endmacro %}

@@ -3,7 +3,7 @@
     python -m app.manage init household.json   enrol a household and print its links
     python -m app.manage tick                  what the scheduled wake-up runs
     python -m app.manage status                phase, waiting messages, ledger check
-    python -m app.manage links                 print the owner's and the contact's links
+    python -m app.manage links                 print everyone's links
 """
 
 from __future__ import annotations
@@ -19,19 +19,12 @@ from core import ledger
 from core.clock import SystemClock
 from core.engine import Engine, Profile
 from core.machine import Config, Tick
-from core.outbox import Dispatcher, Sink
+from core.outbox import Dispatcher, Inbox, Sink
 from core.store import IncompatibleDatabase, Store
+from demo.sessions import DemoSessions
+from demo.sessions import DemoSessions
 
 RETRY_AFTER_SECONDS = (2, 10, 30)
-
-
-def real_sinks() -> dict[str, Sink]:
-    """Filled in once the platform checks show which connectors can send messages.
-
-    Until then messages stay PENDING, and `tick` says so. Nothing is marked as sent
-    that was not sent.
-    """
-    return {}
 
 
 def init(engine: Engine, path: Path) -> None:
@@ -76,10 +69,12 @@ def status(engine: Engine) -> bool:
 
 def links(engine: Engine, base_url: str) -> None:
     for household_id in engine.household_ids():
-        for role, letter in (("owner", "o"), ("contact", "c")):
-            token = engine.active_token(household_id, role)
+        config, _ = engine.load(household_id)
+        people = [("owner", "owner", "o"), ("contact", "contact", "c")]
+        for recipient, role, letter in people + [(f, "member", "i") for f in config.family_ids]:
+            token = engine.active_token(household_id, recipient, role)
             if token:
-                print(f"{household_id} {role}: {base_url}/{letter}/{token}")
+                print(f"{household_id} {recipient}: {base_url}/{letter}/{token}")
 
 
 def main() -> int:
@@ -107,7 +102,14 @@ def _run(args, settings, engine) -> int:
         init(engine, args.household)
         links(engine, settings.base_url)
     elif args.command == "tick":
-        return 1 if tick(engine, real_sinks()) else 0
+        waiting = tick(engine, {"inbox": Inbox(engine)})
+        # After the household: trouble with the try-it page must not stop a check-in.
+        demo = DemoSessions(settings.demo_database)
+        try:
+            demo.forget_old_sessions()
+        finally:
+            demo.store.close()
+        return 1 if waiting else 0
     elif args.command == "status":
         return 0 if status(engine) else 1
     else:

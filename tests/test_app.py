@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,21 @@ from core.machine import ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
+from demo.sessions import DemoSessions
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
+FRESH = (f"request-{n}" for n in count())
+
+
+def press(client, url, **data):
+    """Send a form that was opened just now."""
+    return client.post(url, data={"request_id": next(FRESH)} | data)
+
+
+def hidden(page, name):
+    return re.search(rf'name="{name}" value="([^"]*)"', page.text).group(1)
+
+
 EXAMPLE = Path(__file__).parent.parent / "ops" / "household.example.json"
 
 
@@ -73,7 +87,7 @@ def test_opening_the_link_is_not_a_check_in_but_pressing_the_button_is(home):
     assert home.client.get(url).status_code == 200
     assert home.client.get(url + "?done=1").status_code == 200
     assert home.state() == before and before.missed == 2
-    reply = home.client.post(url)
+    reply = press(home.client, url)
     assert reply.status_code == 303
     assert home.state().missed == 0 and home.state().answered_this_cycle
 
@@ -90,14 +104,13 @@ def test_each_token_opens_only_its_own_page(home):
 def test_contact_buttons_appear_only_when_asked_and_release_the_binder(home):
     url = f"/c/{home.token('contact')}"
     assert "<button" not in home.client.get(url).text
-    assert home.client.post(url, data={"answer": "cannot_answer"}).status_code == 422
+    assert press(home.client, url, answer="cannot_answer").status_code == 422
     assert home.state().phase is Phase.ACTIVE  # too early: recorded only
     home.pass_days(7, 7, 7, 3)
     assert "<button" in home.client.get(url).text
-    assert home.client.post(url, data={"answer": "nonsense"}).status_code == 422
-    page = home.client.get(url).text
-    episode = re.search(r'name="episode" value="([^"]+)"', page).group(1)
-    assert home.client.post(url, data={"answer": "cannot_answer", "episode": episode}).status_code == 303
+    assert press(home.client, url, answer="nonsense", episode="x").status_code == 422
+    episode = hidden(home.client.get(url), "episode")
+    assert press(home.client, url, answer="cannot_answer", episode=episode).status_code == 303
     assert home.state().phase is Phase.RELEASED
 
 
@@ -106,7 +119,7 @@ def test_family_link_stops_working_when_the_owner_returns(home):
     home.engine.handle("winters", ContactConfirm(home.state().episode))
     url = f"/f/{home.token('daniel')}"
     assert home.client.get(url).status_code == 200
-    home.client.post(f"/o/{home.token('owner')}")
+    press(home.client, f"/o/{home.token('owner')}")
     assert home.client.get(url).status_code == 404
 
 
@@ -128,41 +141,41 @@ def test_demo_goes_all_the_way_to_the_binder(home):
     page = client.get("/demo").text
     assert "Nothing is sent to anyone" in page and "Are you there?" in page
     assert client.get("/demo/binder").status_code == 403
-    client.post("/demo/skip", data={"days": 21})
+    press(client, "/demo/skip", days=21)
     assert phase(client) == "ALERTING"
-    episode = re.search(r'name="episode" value="([^"]+)"', client.get("/demo").text).group(1)
-    client.post("/demo/act", data={"action": "confirm", "episode": episode})
+    episode = hidden(client.get("/demo"), "episode")
+    press(client, "/demo/act", action="confirm", episode=episode)
     assert phase(client) == "ALERTING"
     assert "grace period has not ended" in client.get("/demo").text
-    client.post("/demo/skip", data={"days": 3})
+    press(client, "/demo/skip", days=3)
     assert phase(client) == "AWAITING_CONFIRMATION"
-    episode = re.search(r'name="episode" value="([^"]+)"', client.get("/demo").text).group(1)
-    client.post("/demo/act", data={"action": "confirm", "episode": episode})
+    episode = hidden(client.get("/demo"), "episode")
+    press(client, "/demo/act", action="confirm", episode=episode)
     assert phase(client) == "RELEASED"
     assert "family binder is open to you" in client.get("/demo").text
     page = client.get("/demo/binder", params={"document": "01-first-things-to-do.md"}).text
     assert "Call Ruth first" in page
-    client.post("/demo/act", data={"action": "check_in"})
+    press(client, "/demo/act", action="check_in")
     assert phase(client) == "ACTIVE" and client.get("/demo/binder").status_code == 403
 
 
 def test_demo_visitors_do_not_share_anything(home):
     other = TestClient(home.client.app, follow_redirects=False)
     assert phase(home.client) == phase(other) == "ACTIVE"
-    home.client.post("/demo/skip", data={"days": 21})
+    press(home.client, "/demo/skip", days=21)
     assert phase(home.client) == "ALERTING" and phase(other) == "ACTIVE"
     assert home.state().phase is Phase.ACTIVE  # and the real household is untouched
 
 
 def test_demo_rejects_odd_input_and_ended_sessions(home):
     client = home.client
-    assert client.post("/demo/skip", data={"days": 7}).status_code == 409
+    assert press(client, "/demo/skip", days=7).status_code == 409
     client.get("/demo")
     for days in ("0", "-1", "61", "x"):
-        assert client.post("/demo/skip", data={"days": days}).status_code == 422
-    assert client.post("/demo/act", data={"action": "release"}).status_code == 422
+        assert press(client, "/demo/skip", days=days).status_code == 422
+    assert press(client, "/demo/act", action="release").status_code == 422
     assert client.get("/demo/skip").status_code == 405
-    client.post("/demo/skip", data={"days": 60})
+    press(client, "/demo/skip", days=60)
     client.post("/demo/restart")
     assert phase(client) == "ACTIVE"
 
@@ -200,13 +213,160 @@ def test_hold_ends_the_old_form_but_the_contacts_link_keeps_working(home):
     url = f"/c/{home.token('contact')}"
     old = {"answer": "cannot_answer", "episode": home.state().episode}
     home.clock.advance(timedelta(hours=3))
-    assert home.client.post(url, data=old).status_code == 303
+    assert press(home.client, url, **old).status_code == 303
     assert home.state().phase is Phase.ACTIVE and home.state().missed == 0 and not home.state().episode
     page = home.client.get(url)
     assert page.status_code == 200 and "<button" not in page.text
     home.pass_days(24)
-    assert home.client.post(url, data=old).status_code == 303
+    assert press(home.client, url, **old).status_code == 303
     assert home.state().phase is Phase.AWAITING_CONFIRMATION
     assert home.token("daniel") is None
-    assert home.client.post(url, data=old | {"episode": home.state().episode}).status_code == 303
+    assert press(home.client, url, **old | {"episode": home.state().episode}).status_code == 303
     assert home.state().phase is Phase.RELEASED
+
+
+# --- One form, one change ---
+
+
+def rows(engine):
+    with engine.store.reading() as db:
+        return db.execute("SELECT count(*) FROM ledger").fetchone()[0]
+
+
+def test_the_same_form_sent_twice_changes_things_once(home):
+    home.pass_days(24)
+    url = f"/c/{home.token('contact')}"
+    form = {"answer": "cannot_answer", "episode": home.state().episode, "request_id": hidden(home.client.get(url), "request_id")}
+    assert home.client.post(url, data=form).status_code == 303
+    after, written = home.state(), rows(home.engine)
+    assert after.phase is Phase.RELEASED
+    assert home.client.post(url, data=form).status_code == 303
+    assert (home.state(), rows(home.engine)) == (after, written)
+
+
+def test_a_form_without_an_id_is_refused(home):
+    for url in (f"/o/{home.token('owner')}", f"/c/{home.token('contact')}"):
+        assert home.client.post(url, data={"answer": "is_fine", "episode": "x"}).status_code == 422
+    home.client.get("/demo")
+    assert home.client.post("/demo/skip", data={"days": 7}).status_code == 422
+    assert home.client.post("/demo/act", data={"action": "check_in"}).status_code == 422
+
+
+def test_every_form_that_changes_something_carries_a_fresh_id(home):
+    pages = [home.client.get(u).text for u in ("/demo", "/demo", f"/o/{home.token('owner')}")]
+    ids = [i for page in pages for i in re.findall(r'name="request_id" value="([^"]+)"', page)]
+    assert len(ids) == len(set(ids)) == 4 + 4 + 1
+
+
+def test_a_double_click_on_skip_moves_the_clock_once(home):
+    client = home.client
+    form = {"days": 7, "request_id": hidden(client.get("/demo"), "request_id")}
+    client.post("/demo/skip", data=form)
+    client.post("/demo/skip", data=form)
+    assert "day 7<" in client.get("/demo").text
+
+
+# --- Inboxes ---
+
+
+def test_messages_appear_only_in_the_inbox_they_are_for(home):
+    home.pass_days(24)
+    owner, contact = (home.client.get(f"/{p}/{home.token(w)}").text for p, w in (("o", "owner"), ("c", "contact")))
+    member_url = f"/i/{home.engine.active_token('winters', 'daniel', 'member')}"
+    assert "Please check in" in owner and "Is Example all right?" not in owner
+    assert "Is Example all right?" in contact and "Please check in" not in contact
+    assert "No messages." in home.client.get(member_url).text
+
+
+def test_a_family_member_finds_the_binder_link_only_while_it_is_open(home):
+    member = home.engine.active_token("winters", "daniel", "member")
+    find = lambda: re.search(r'href="(/f/[^"]+)"', home.client.get(f"/i/{member}").text)
+    home.pass_days(24)
+    assert find() is None
+    press(home.client, f"/c/{home.token('contact')}", answer="cannot_answer", episode=home.state().episode)
+    link = find().group(1)
+    assert home.client.get(link).status_code == 200
+    press(home.client, f"/o/{home.token('owner')}")
+    assert find() is None and home.client.get(link).status_code == 404
+    assert "is all right" in home.client.get(f"/i/{member}").text
+
+
+# --- The try-it page: preset questions, separate sessions, 30 minutes ---
+
+
+def open_binder(client):
+    client.get("/demo")
+    press(client, "/demo/skip", days=24)
+    press(client, "/demo/act", action="confirm", episode=hidden(client.get("/demo"), "episode"))
+
+
+@pytest.fixture
+def real_binder(tmp_path):
+    """The try-it page with the fictional binder that it ships with."""
+    return Home(tmp_path).client
+
+
+def test_preset_questions_are_answered_with_a_quote_or_refused(real_binder):
+    client = real_binder
+    assert client.get("/demo/binder", params={"question": "will"}).status_code == 409
+    open_binder(client)
+    page = client.get("/demo/binder").text
+    assert page.count('name="question"') == 6 and "<textarea" not in page and 'type="text"' not in page
+    answered = client.get("/demo/binder", params={"question": "will"}).text
+    assert 'data-verdict="answered"' in answered and "vault at Alden &amp; Frost" in answered
+    assert "/demo/binder?document=09-will-and-legal-papers.md" in answered and "word match" in answered
+    refused = client.get("/demo/binder", params={"question": "passcode"}).text
+    assert 'data-verdict="refused"' in refused and "I could not find that in the binder." in refused
+    for words in ("Where is the will?", "dev-03", ""):
+        assert client.get("/demo/binder", params={"question": words}).status_code == 404
+
+
+def test_another_visitor_cannot_answer_for_this_family(home):
+    mine, other = home.client, TestClient(home.client.app, follow_redirects=False)
+    mine.get("/demo"), other.get("/demo")
+    press(mine, "/demo/skip", days=24)
+    episode = hidden(mine.get("/demo"), "episode")
+    press(other, "/demo/act", action="confirm", episode=episode)
+    press(other, "/demo/act", action="check_in")
+    assert phase(mine) == "AWAITING_CONFIRMATION"
+    for forged in ("", "x" * 32):
+        stranger = TestClient(home.client.app, cookies={"icm_demo": forged}, follow_redirects=False)
+        assert press(stranger, "/demo/act", action="check_in").status_code == 409
+    assert phase(mine) == "AWAITING_CONFIRMATION" and home.state().phase is Phase.ACTIVE
+
+
+def test_a_session_is_deleted_after_30_minutes_without_use(tmp_path):
+    path, real = tmp_path / "demo.sqlite", SimulatedClock(T0)
+    Store(path, disposable=True, create=True).close()
+    demo = DemoSessions(path, real)
+    old = demo.create()
+    real.advance(timedelta(minutes=29))
+    assert demo.exists(old)
+    demo.skip(old, timedelta(days=24), "request-1")  # using it starts the 30 minutes again
+    real.advance(timedelta(minutes=29))
+    assert demo.exists(old)
+    real.advance(timedelta(minutes=1))
+    assert not demo.exists(old)
+    new = demo.create()
+    with demo.store.reading() as db:
+        for table in ("ledger", "outbox", "tokens", "requests", "inbox"):
+            owners = {h for (h,) in db.execute(f"SELECT DISTINCT household_id FROM {table}")}
+            assert old not in owners, table
+        assert db.execute("SELECT id FROM households").fetchall() == [(new,)]
+    demo.store.close()
+
+
+def test_the_number_of_sessions_is_limited_and_the_least_used_goes_first(tmp_path, monkeypatch):
+    monkeypatch.setattr("demo.sessions.MAX_SESSIONS", 3)
+    path, real = tmp_path / "demo.sqlite", SimulatedClock(T0)
+    Store(path, disposable=True, create=True).close()
+    demo = DemoSessions(path, real)
+    sessions = []
+    for _ in range(3):
+        sessions.append(demo.create())
+        real.advance(timedelta(minutes=1))
+    demo.skip(sessions[0], timedelta(days=1), "request-1")  # the oldest, but just used
+    real.advance(timedelta(minutes=1))
+    newest = demo.create()
+    assert [demo.exists(s) for s in (*sessions, newest)] == [True, False, True, True]
+    demo.store.close()

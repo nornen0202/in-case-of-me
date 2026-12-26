@@ -12,6 +12,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e0a100; outline-offs
 form { margin: .5rem 0; } .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .meta, .note { color: var(--soft); font-size: .9rem; margin: 0; }
 .status { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+.stack { display: grid; gap: .5rem; justify-items: start; } .stack button { text-align: left; }
+button[aria-current] { border-color: var(--accent); color: var(--accent); }
+blockquote { margin: .75rem 0; padding-left: 1rem; border-left: 3px solid var(--line); }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.5rem; }
 .messages { padding: 0; list-style: none; max-height: 24rem; overflow: auto; }
 .messages li { border-top: 1px solid var(--line); padding: .6rem 0; }
