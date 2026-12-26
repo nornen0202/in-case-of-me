@@ -1,0 +1,568 @@
+{
+  "measurement": "M2 binder questions, raw",
+  "set": "test",
+  "date": "2026-12-26T18:03:26+00:00",
+  "commit": "5dad51bdd5f037af57e285985ff9591697780468",
+  "runner_sha256": "acffcf526624bb0be876033ebaeddc2be185d278a2d9b96720e9c9de4021b375",
+  "search": "Pinecone",
+  "method": "reranked",
+  "top_k": 6,
+  "min_score": 0.1112,
+  "picking": {
+    "min_coverage": 0.5,
+    "max_lines": 3,
+    "nearly_as_good": 0.85,
+    "from_heading": 0.85
+  },
+  "allowance_before": {
+    "used": 13,
+    "limit": 50,
+    "remaining": 37
+  },
+  "parts": [
+    {
+      "began": "2026-12-26T18:03:26+00:00",
+      "ended": "2026-12-26T18:06:59+00:00"
+    },
+    {
+      "began": "2026-12-26T18:08:11+00:00",
+      "ended": "2026-12-26T18:11:35+00:00"
+    },
+    {
+      "began": "2026-12-26T18:12:29+00:00",
+      "ended": "2026-12-26T18:13:13+00:00"
+    }
+  ],
+  "model": {
+    "asked_for": "nvidia/nemotron-3.5-super-vl:free",
+    "calls": 27,
+    "failures": [
+      {
+        "id": "q21",
+        "what": "HTTP 502",
+        "code": 502,
+        "message": "Provider returned error",
+        "provider_name": "Nvidia",
+        "headers": {},
+        "wait": 30.0
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "question": "What interest rate does the Larkfield savings account pay?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.3455,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 3.6
+    },
+    {
+      "id": "q02",
+      "question": "Does the car insurance renew on its own?",
+      "answered": "No, the policy does not renew by itself on March 1; Colin calls in February to confirm.",
+      "quotes": [
+        "The policy does not renew by itself on March 1; Colin calls in February to confirm."
+      ],
+      "cited": [
+        "04-auto-insurance.md"
+      ],
+      "top_score": 0.3617,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 8.0
+    },
+    {
+      "id": "q03",
+      "question": "How much does the tax preparer charge, and when does he need our paperwork back?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.4576,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 18.3
+    },
+    {
+      "id": "q04",
+      "question": "Who should I call first?",
+      "answered": "Call Ruth first and let her sit with you.",
+      "quotes": [
+        "Call Ruth first and let her sit with you."
+      ],
+      "cited": [
+        "01-first-things-to-do.md"
+      ],
+      "top_score": 0.3185,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 16.2
+    },
+    {
+      "id": "q05",
+      "question": "What is Daniel's Social Security number?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.3348,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 3.8
+    },
+    {
+      "id": "q06",
+      "question": "I can't find either key to the bank box. What now?",
+      "answered": "If both keys are lost, the bank drills the lock. That costs $175.",
+      "quotes": [
+        "If both keys are lost, the bank drills the lock. That costs $175."
+      ],
+      "cited": [
+        "10-safe-deposit-box.md"
+      ],
+      "top_score": 0.5059,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 8.7
+    },
+    {
+      "id": "q07",
+      "question": "Which form do I need for the group life insurance from Evelyn's work, and who files it?",
+      "answered": "The form is called \"GL-4\", and Sandra files it for you.",
+      "quotes": [
+        "The form is called \"GL-4\". Sandra files it for you."
+      ],
+      "cited": [
+        "15-work-benefits.md"
+      ],
+      "top_score": 0.388,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 23.9
+    },
+    {
+      "id": "q08",
+      "question": "What is the combination to the fire box in the hall closet?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.305,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 2.0
+    },
+    {
+      "id": "q09",
+      "question": "Would the homeowners policy pay if the basement floods?",
+      "answered": "No, the homeowners policy does not cover flood.",
+      "quotes": [
+        "**Not covered:** flood and earthquake."
+      ],
+      "cited": [
+        "05-homeowners-insurance.md"
+      ],
+      "top_score": 0.3846,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 8.1
+    },
+    {
+      "id": "q10",
+      "question": "What is the collision deductible on the pickup truck?",
+      "answered": "The collision deductible on the 2016 Tamarack pickup is $1,000.",
+      "quotes": [
+        "| 2016 Tamarack pickup | Daniel | $1,000 | $250 |"
+      ],
+      "cited": [
+        "04-auto-insurance.md"
+      ],
+      "top_score": 0.466,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 11.7
+    },
+    {
+      "id": "q11",
+      "question": "Theo is having trouble breathing. What do I give him?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.4936,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 16.4
+    },
+    {
+      "id": "q12",
+      "question": "How do I get into Evelyn's saved passwords?",
+      "answered": "Daniel can request access through Lockwren as Evelyn\u2019s emergency contact, and it opens if she does not refuse within 5 days. If that fails, the sealed \u201cDigital\u201d envelope in the safe deposit box contains the Lockwren recovery sheet and the way to unlock her phone and laptop.",
+      "quotes": [
+        "I use a password manager called Lockwren. Daniel is my emergency contact there. He can ask for access from his own Lockwren account. If I do not refuse within 5 days, it opens to him.\n\nIf that does not work, there is a sealed envelope marked \"Digital\" in the safe deposit box. It has the recovery sheet for Lockwren and the way to unlock my phone and laptop."
+      ],
+      "cited": [
+        "14-phones-and-online-accounts.md"
+      ],
+      "top_score": 0.3706,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 53.6
+    },
+    {
+      "id": "q13",
+      "question": "A pipe burst. How do I turn off the water to the whole house?",
+      "answered": "The main water shut-off is in the basement on the wall behind the washing machine. Turn the red lever a quarter turn.",
+      "quotes": [
+        "- **Main water shut-off:** basement, on the wall behind the washing machine. Turn the red lever a quarter turn."
+      ],
+      "cited": [
+        "07-utilities-and-house.md"
+      ],
+      "top_score": 0.3824,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 10.1
+    },
+    {
+      "id": "q14",
+      "question": "Is there a penalty if I pay the mortgage off early?",
+      "answered": "No, there is no prepayment penalty.",
+      "quotes": [
+        "| Prepayment penalty | None |"
+      ],
+      "cited": [
+        "02-mortgage-statement.md"
+      ],
+      "top_score": 0.3587,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 15.5
+    },
+    {
+      "id": "q15",
+      "question": "What did Evelyn want for her funeral?",
+      "answered": "Evelyn wanted cremation and a small gathering at the lake in summer, with no flowers; she suggested the Fernhill Library as a place for people to give something instead.",
+      "quotes": [
+        "Cremation, and a small gathering at the lake in summer. No flowers. If people want to give something, the Fernhill Library is a good place."
+      ],
+      "cited": [
+        "09-will-and-legal-papers.md"
+      ],
+      "top_score": 0.3633,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 17.5
+    },
+    {
+      "id": "q16",
+      "question": "Is there anything Biscuit is not allowed to eat?",
+      "answered": "Biscuit is not allowed to eat chicken because it gives her a rash.",
+      "quotes": [
+        "- **No chicken.** It gives her a rash. Read the label on treats."
+      ],
+      "cited": [
+        "12-biscuit-the-dog.md"
+      ],
+      "top_score": 0.3973,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 21.5
+    },
+    {
+      "id": "q17",
+      "question": "Who would raise the kids if something happened to me too?",
+      "answered": "Ruth Alder is the first-choice guardian; if she cannot, Peter and Joan Winter (Daniel's parents) would raise the children.",
+      "quotes": [
+        "| Guardian for June and Theo, if we are both gone | Ruth Alder | Peter and Joan Winter, Daniel's parents |"
+      ],
+      "cited": [
+        "09-will-and-legal-papers.md"
+      ],
+      "top_score": 0.3465,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 19.0
+    },
+    {
+      "id": "q18",
+      "question": "What do I need to bring to get the money out of Evelyn's Larkfield savings account?",
+      "answered": "A death certificate and his own ID.",
+      "quotes": [
+        "He needs a death certificate and his own ID."
+      ],
+      "cited": [
+        "06-bank-accounts.md"
+      ],
+      "top_score": 0.4516,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 12.2
+    },
+    {
+      "id": "q19",
+      "question": "We may stay with my parents for two months. Is there anything I need to do about the house insurance?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.3116,
+      "refused": true,
+      "answered_by": "C (fallback)",
+      "call_failed": null,
+      "not_usable": "the quote is not in the passages",
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 11.2
+    },
+    {
+      "id": "q20",
+      "question": "Which funeral home should I use?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.2704,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 2.9
+    },
+    {
+      "id": "q21",
+      "question": "What size filter does the furnace take, and how often should I change it?",
+      "answered": "The furnace takes a 16 x 25 x 1 filter, and it should be changed every three months.",
+      "quotes": [
+        "The filter is 16 x 25 x 1 and needs changing every three months."
+      ],
+      "cited": [
+        "07-utilities-and-house.md"
+      ],
+      "top_score": 0.3156,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 2,
+      "seconds": 38.2
+    },
+    {
+      "id": "q22",
+      "question": "How do I cancel Evelyn's gym membership?",
+      "answered": "Cancel with 30 days' notice in writing.",
+      "quotes": [
+        "Cancel. They need 30 days' notice in writing."
+      ],
+      "cited": [
+        "13-subscriptions.md"
+      ],
+      "top_score": 0.4306,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 21.2
+    },
+    {
+      "id": "q23",
+      "question": "What is the late fee on the mortgage, and after which day does it apply?",
+      "answered": "The late charge is $75.61, and it applies to a payment received after the 16th of the month.",
+      "quotes": [
+        "A late charge of $75.61 applies to a payment received after the 16th of the month."
+      ],
+      "cited": [
+        "02-mortgage-statement.md"
+      ],
+      "top_score": 0.4565,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 7.5
+    },
+    {
+      "id": "q24",
+      "question": "How much is Daniel's own life insurance policy for, and who is its beneficiary?",
+      "answered": "Daniel's policy is for $400,000, and the writer (",
+      "quotes": [
+        "A separate 20-year term policy for $400,000, number ending in 7316. I am the beneficiary, so Daniel should name a new one if I die first."
+      ],
+      "cited": [
+        "03-life-insurance-summary.md"
+      ],
+      "top_score": 0.5951,
+      "refused": false,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 16.2
+    },
+    {
+      "id": "q25",
+      "question": "How much is the monthly premium on Daniel's life insurance policy?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.56,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 2.7
+    },
+    {
+      "id": "q26",
+      "question": "When is June's next dentist appointment?",
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "cited": [],
+      "top_score": 0.4044,
+      "refused": true,
+      "answered_by": "D",
+      "call_failed": null,
+      "not_usable": null,
+      "model": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "calls": 1,
+      "seconds": 4.3
+    }
+  ],
+  "allowance_after": {
+    "used": 35,
+    "limit": 50,
+    "remaining": 15
+  }
+}
