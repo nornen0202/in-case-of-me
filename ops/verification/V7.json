@@ -1,0 +1,24 @@
+{
+  "check": "V7",
+  "ran_at": "2026-12-26T17:47:30+00:00",
+  "stopped": null,
+  "verdict": "partly",
+  "note": "The gateway reaches OpenRouter. The first free model answered 429.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "what is left today",
+      "command": "GET v1/key through the gateway",
+      "exit_code": null,
+      "seconds": null,
+      "output": "free_model_daily_requests: used 0, limit 50, remaining 50. The same after the two calls below."
+    },
+    {
+      "what": "a question about the binder, twice",
+      "command": "POST v1/chat/completions, model z-ai/glm-5.3:free",
+      "exit_code": null,
+      "seconds": null,
+      "output": "HTTP 429 both times, after 0.4 s. The reply text was not kept, so the reason is not known. The daily count did not move."
+    }
+  ]
+}

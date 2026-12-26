@@ -2,8 +2,8 @@
   "check": "V1",
   "ran_at": "2026-12-26T13:36:54+00:00",
   "stopped": null,
-  "verdict": "not run",
-  "note": "",
+  "verdict": "works",
+  "note": "The Sprite was created on the Free plan without a card, with a spend limit right after.",
   "earlier_runs": [
     "2026-12-26T13:36:06+00:00"
   ],

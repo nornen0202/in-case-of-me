@@ -1,0 +1,45 @@
+{
+  "check": "V5",
+  "ran_at": "2026-12-26T17:47:30+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "Create 2.3 s, restore 4.2 s. A restore can be guessed from inside, but no documented field says that one happened.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "create a checkpoint of the running app",
+      "command": "fly sprites checkpoints create -s icm-main --comment ...",
+      "exit_code": 0,
+      "seconds": 2.27,
+      "output": "\u2713 Checkpoint v2 created"
+    },
+    {
+      "what": "restore it",
+      "command": "fly sprites checkpoints restore v2 -s icm-main --yes",
+      "exit_code": 0,
+      "seconds": 4.21,
+      "output": "\u2713 Restored to checkpoint v2"
+    },
+    {
+      "what": "files",
+      "command": "cat ~/marker (written before the checkpoint, changed after it)",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "before the restore: changed-after-checkpoint\nafter the restore:  before"
+    },
+    {
+      "what": "the app",
+      "command": "8 x GET /healthz right after the restore",
+      "exit_code": null,
+      "seconds": null,
+      "output": "200 eight times; the first took 1.4 s, the others 0.6 s. The service and the hourly schedule were still there."
+    },
+    {
+      "what": "what a program inside the Sprite could notice",
+      "command": "sprite-env info | checkpoint list | automation list, /proc, before and after",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "boot id and start time of process 1   changed (a cold start changes them too)\nsprite-env info, current_checkpoint_id   'cp:...:v2' before, 'v2' after (not documented)\nsprite-env automation list, updated_at   moved to the moment of the restore (seen once)\nsprite-env checkpoint list / get   no field for a restore, no count, no time of the last one\nenvironment variables, sprite.internal, service list   no difference"
+    }
+  ]
+}

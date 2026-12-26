@@ -171,10 +171,13 @@ def v3(run: Runner) -> None:
     for number in range(run.options.samples * 2):
         method, path = ("GET", "/healthz") if number % 2 == 0 else ("POST", "/demo/restart")
         time.sleep(run.options.idle_seconds + 60)
+        # A new connection each time, as a visitor would make. Building the client reads
+        # certificates for a second or two, which has nothing to do with the Sprite.
+        client = httpx.Client(timeout=120, follow_redirects=False)
         before = run.status()
         began = time.perf_counter()
         try:
-            reply = httpx.request(method, url.group(0) + path, timeout=120, follow_redirects=False)
+            reply = client.request(method, url.group(0) + path)
             code, failed = str(reply.status_code), reply.status_code >= 400
         except httpx.HTTPError as error:
             code, failed = type(error).__name__, True

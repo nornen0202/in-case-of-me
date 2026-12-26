@@ -6,13 +6,13 @@ email addresses, ids and the organization's name are blanked out.
 
 | Check | Subject | Result | Note |
 | --- | --- | --- | --- |
-| V1 | flyctl on Windows, and creating the Sprite on the Free plan | ran, not judged yet |  |
-| V2 | Python and tools inside the Sprite | ran, not judged yet |  |
+| V1 | flyctl on Windows, and creating the Sprite on the Free plan | works | The Sprite was created on the Free plan without a card, with a spend limit right after. |
+| V2 | Python and tools inside the Sprite | works | Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log. |
 | V3 | Service, public address and wake time (M3) | not run |  |
 | V4 | Scheduled run on a sleeping Sprite | not run |  |
-| V5 | Checkpoints: time to create and restore, and creating one from inside | not run |  |
-| V6 | Connectors: Box, Pinecone, Deepgram | ran, not judged yet |  |
-| V7 | Model connector | not run |  |
+| V5 | Checkpoints: time to create and restore, and creating one from inside | works | Create 2.3 s, restore 4.2 s. A restore can be guessed from inside, but no documented field says that one happened. |
+| V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone works: create, upsert, search. Deepgram and Box have not been called. |
+| V7 | Model connector | partly | The gateway reaches OpenRouter. The first free model answered 429. |
 | V8 | Spend limit, sleeping when idle, and reading the usage | not run |  |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
@@ -132,6 +132,50 @@ $ fly sprites exec -s icm-main -o ORG -- sh -lc 'date -u +%FT%TZ'
 2026-12-26T13:37:35Z
 ```
 
+## V5. Checkpoints: time to create and restore, and creating one from inside
+
+Run at 2026-12-26T17:47:30+00:00.
+
+**create a checkpoint of the running app** (exit 0, 2.27 s)
+
+```text
+$ fly sprites checkpoints create -s icm-main --comment ...
+✓ Checkpoint v2 created
+```
+
+**restore it** (exit 0, 4.21 s)
+
+```text
+$ fly sprites checkpoints restore v2 -s icm-main --yes
+✓ Restored to checkpoint v2
+```
+
+**files**
+
+```text
+$ cat ~/marker (written before the checkpoint, changed after it)
+before the restore: changed-after-checkpoint
+after the restore:  before
+```
+
+**the app**
+
+```text
+$ 8 x GET /healthz right after the restore
+200 eight times; the first took 1.4 s, the others 0.6 s. The service and the hourly schedule were still there.
+```
+
+**what a program inside the Sprite could notice**
+
+```text
+$ sprite-env info | checkpoint list | automation list, /proc, before and after
+boot id and start time of process 1   changed (a cold start changes them too)
+sprite-env info, current_checkpoint_id   'cp:...:v2' before, 'v2' after (not documented)
+sprite-env automation list, updated_at   moved to the moment of the restore (seen once)
+sprite-env checkpoint list / get   no field for a restore, no count, no time of the last one
+environment variables, sprite.internal, service list   no difference
+```
+
 ## V6. Connectors: Box, Pinecone, Deepgram
 
 Run at 2026-12-26T13:37:54+00:00.
@@ -207,4 +251,22 @@ curl "http://sprite.internal/v1/gateway/pinecone/[connection id]/indexes/your-in
     {"error":"endpoint is not supported by the Pinecone connector"}
 [403] add text (guess: base + index host): 0.01s, 63 bytes
     {"error":"endpoint is not supported by th
+```
+
+## V7. Model connector
+
+Run at 2026-12-26T17:47:30+00:00.
+
+**what is left today**
+
+```text
+$ GET v1/key through the gateway
+free_model_daily_requests: used 0, limit 50, remaining 50. The same after the two calls below.
+```
+
+**a question about the binder, twice**
+
+```text
+$ POST v1/chat/completions, model z-ai/glm-5.3:free
+HTTP 429 both times, after 0.4 s. The reply text was not kept, so the reason is not known. The daily count did not move.
 ```

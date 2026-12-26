@@ -2,8 +2,8 @@
   "check": "V2",
   "ran_at": "2026-12-26T13:37:35+00:00",
   "stopped": null,
-  "verdict": "not run",
-  "note": "",
+  "verdict": "works",
+  "note": "Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log.",
   "earlier_runs": [],
   "steps": [
     {
