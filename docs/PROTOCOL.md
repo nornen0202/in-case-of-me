@@ -31,10 +31,18 @@ Only what was recorded since the last hold counts for all three. A hold happens 
 ## M2. Binder questions
 
 - Binder: the fictional household documents in `demo/binder/`, frozen before the test set is written.
-- Answers are extractive: lines copied from the documents. A model may be added on top later and is then measured separately.
+- Three of the four methods below are extractive: lines copied from the documents. The fourth lets a model write a short answer, which counts only together with a quote that code has found in the documents.
 - Dev set: 10 questions in `eval/questions_dev.json`. The implementer may look at these and tune against them.
 - Tuning set: 12 questions (8 answerable, 4 not) in `eval/questions_tune.json`, written by the project lead. The retrieval settings and the refusal threshold are chosen on this set only, against the real index: the threshold at which no unanswerable question is answered, and of those the one that wrongly refuses the fewest.
-  - Three methods are compared there, once each (`binder/methods.py`): word overlap within the passages found, search over single lines, and search over single lines followed by Pinecone's hosted reranker. The choice, fixed before any of them was run against the real index: no unanswerable question answered, then the most correct answers, then the fewest wrong ones, then the method with fewer calls and parts, in the order above.
+  - Four methods are compared there, once each. The rules here were written down before any of them was run against the real index with these questions.
+    - A, `passages`: word overlap within the passages found.
+    - B, `lines`: search over single lines.
+    - C, `reranked`: search over single lines, then Pinecone's hosted reranker.
+    - D (`binder/model.py`): the passages found go to a free model at OpenRouter, which returns `{answerable, quote, answer}`. The answer is used only if code finds the quote in one of those passages. "Not answerable" is a refusal. After a failed check, broken JSON, a failed call, a limit or a timeout, the best of A, B and C answers instead, and these fallbacks are counted. D has no score threshold of its own.
+  - The choice: no unanswerable question answered, then the most correct answers, then the fewest wrong ones, then the simplest, in the order A, B, C, D. If D is chosen, the best of A, B and C stays as its fallback.
+  - D's model: `z-ai/glm-5.3:free`. If the first trial calls show failures or a wrong format, `google/gemma-4-31b-it:free`, with the reason recorded. Temperature 0, seed 20261226. The code refuses any model whose id does not end in `:free`. The model named in the reply is recorded.
+  - D's budget: at most 5 trial calls, one call for each tuning question, and one more try after a failed call. The first 429 stops the run. The test set is run once. If both sets would need more than 50 calls on one day, the test set waits.
+  - Free endpoints may keep what they are sent, so only the fictional binder and the tuning and test questions go there. Answers on the public page are made beforehand; a visitor never causes a model call.
 - Test set: 26 questions (20 answerable, 6 that the binder cannot answer). Written by the project lead after the binder is frozen, kept out of the repository until the final run, run once after the settings are frozen in a commit, and not tuned against afterwards.
 - Each answerable question lists its gold source document(s) and the facts the answer must contain.
 - Reported, separately for dev and test:
@@ -92,3 +100,4 @@ A restore can erase an answer that the owner has given. Two cases were reproduce
 - A disagreement between the engine and the judge about the number of holds makes the M1 command fail.
 - Missed releases in M1 now cover every valid confirmation, not only owners who stay silent for good.
 - M2: tuning set of 12 added by the lead on 2026-12-27 for choosing retrieval settings and the refusal threshold; test set unchanged (26, run once after the settings are frozen in a commit).
+- M2: method D, a free model behind the same quote check, added as a fourth candidate, before any of the four was run on the tuning set against the real index.

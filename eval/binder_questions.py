@@ -3,6 +3,9 @@
     python -m eval.binder_questions tune --search pinecone --method lines --index --choose
     python -m eval.binder_questions PATH_TO_TEST_SET --search pinecone
 
+Method D is run with --model VENDOR/NAME:free --max-calls N. --method and --min-score then say
+which method answers when the model does not.
+
 Scoring (docs/PROTOCOL.md, M2), with plain case-sensitive substring checks:
 
 * answerable: "correct" if a gold document is cited and every required fact is in the answer
@@ -25,6 +28,7 @@ from binder.answer import TOP_K, Answer, Verdict
 from binder.documents import Chunk, split
 from binder.extract import LineExtractor, Picking
 from binder.methods import CHOSEN, METHODS, extractor, pinecone, searched_chunks
+from binder.model import FreeModel, ModelAnswerer, ModelLimit
 from binder.search import Hit, Search, WordSearch
 from binder.sources import LocalFolder
 from eval.simulate import git_commit
@@ -55,16 +59,24 @@ def judge(question: dict, answer: Answer) -> str:
 
 
 def run(questions: list[dict], chunks: list[Chunk], found: Found, picking: Picking, method: str = "passages") -> list[dict]:
-    answers = extractor(method, found, chunks, ["Evelyn"], picking)
+    return score(questions, extractor(method, found, chunks, ["Evelyn"], picking), found)
+
+
+def score(questions: list[dict], answers, found: Found) -> list[dict]:
     rows = []
     for q in questions:
-        answer = answers.ask(q["question"])
+        try:
+            answer = answers.ask(q["question"])
+        except ModelLimit as limit:
+            print(f"stopped before {q['id']}: {limit}", file=sys.stderr)
+            break
         hits = found.hits[q["question"]]
         rows.append({
             "id": q["id"], "answerable": q["answerable"], "result": judge(q, answer),
             "top_score": round(hits[0].score, 4) if hits else None,
             "cited": sorted({c.document for c in answer.citations}),
             "thrown_out_by_quote_check": answer.verdict is Verdict.QUOTE_REJECTED,
+            "answered": answer.text, "quotes": [c.quote for c in answer.citations],
         })
     return rows
 
@@ -108,6 +120,8 @@ def main() -> int:
     parser.add_argument("--index", action="store_true", help="send the passages or lines to Pinecone first")
     parser.add_argument("--choose", action="store_true", help="find the threshold (tuning set only)")
     parser.add_argument("--min-score", type=float, default=None, help="default: the chosen one")
+    parser.add_argument("--model", help="method D: a model id ending in :free; --method is its fallback")
+    parser.add_argument("--max-calls", type=int, default=13)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
     if args.choose and args.set != "tune":
@@ -134,13 +148,30 @@ def main() -> int:
     if args.choose:
         threshold, table = choose(questions, chunks, found, picking, method)
     found.min_score = threshold if threshold is not None else 0.0
-    rows = run(questions, chunks, found, picking, method)
+    model, fallbacks = None, {}
+    if args.model:
+        if args.search != "pinecone" or threshold is None:
+            parser.error("--model needs --search pinecone and a threshold for its fallback")
+        gateway = HttpGateway(GatewaySettings.from_env(), timeout=90)
+        passages = pinecone("passages", gateway, chunks, 0.0)
+        seen = Found(passages.name, {q["question"]: passages.search(q["question"], TOP_K) for q in questions}, 0.0)
+        model = FreeModel(gateway, args.model, max_calls=args.max_calls)
+        fallback = extractor(method, found, chunks, ["Evelyn"], picking)
+        asking = ModelAnswerer(seen, model, fallback, why=fallbacks, stop_at_limit=True)
+        rows = score(questions, asking, seen)
+        for row, question in zip(rows, questions):
+            row["fallback_because"] = fallbacks.get(question["question"])
+    else:
+        rows = run(questions, chunks, found, picking, method)
     result = {
         "measurement": "M2 binder questions, extractive answers",
         "set": args.set if args.set in SETS else "test",
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": git_commit(),
-        "search": search.name, "method": method, "model": None, "top_k": top_k,
+        "search": search.name, "method": method, "top_k": top_k,
+        "model": model and {"asked_for": model.model_id, "answered_by": sorted(model.answered_by),
+                            "calls": model.calls, "fallbacks": len(fallbacks)},
+        "questions_asked": len(rows), "questions_in_set": len(questions),
         "min_score": threshold, "picking": asdict(picking),
         "counts": count(rows), "questions": rows,
         **({"thresholds_tried": table} if table else {}),
