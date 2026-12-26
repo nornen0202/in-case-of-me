@@ -1,0 +1,35 @@
+{
+  "measurement": "M1 release safety (simulation)",
+  "seed": 20261226,
+  "commit": "bb1d6a5179e40ce72ee0944e8bc8a5ce30d894f2",
+  "date": "2026-12-26T13:12:07+00:00",
+  "horizon_weeks": 26,
+  "tick_minutes": 60,
+  "unsafe_releases": 0,
+  "missed_releases": 0,
+  "duplicate_deliveries": 0,
+  "coverage": {
+    "schedules": 1000,
+    "reached_alerting": 695,
+    "released": 277,
+    "eligible_for_missed_check": 189,
+    "confirmations_ignored": 585,
+    "failed_delivery_attempts": 17436,
+    "repeats_dropped_by_sink": 8602,
+    "still_waiting_at_the_end": 93,
+    "owner_behaviour": {
+      "always_answers": 193,
+      "answers_with_probability": 194,
+      "goes_silent": 194,
+      "goes_silent_and_returns": 217,
+      "never_answers": 202
+    },
+    "contact_behaviour": {
+      "confirms": 258,
+      "confirms_too_early": 249,
+      "denies": 248,
+      "silent": 245
+    }
+  },
+  "seconds": 31.5
+}

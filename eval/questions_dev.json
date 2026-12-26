@@ -1,0 +1,17 @@
+{
+  "set": "dev",
+  "binder": "demo/binder",
+  "note": "For tuning. The separate test set is not in this repository; see docs/PROTOCOL.md, M2.",
+  "questions": [
+    {"id": "dev-01", "question": "Where is the original will?", "answerable": true, "gold_documents": ["09-will-and-legal-papers.md"], "required_facts": ["Alden & Frost"]},
+    {"id": "dev-02", "question": "How much is the monthly mortgage payment, and what day is it due?", "answerable": true, "gold_documents": ["02-mortgage-statement.md"], "required_facts": ["$2,116.41", "1st"]},
+    {"id": "dev-03", "question": "Which household bill do I have to pay by check?", "answerable": true, "gold_documents": ["07-utilities-and-house.md"], "required_facts": ["water"]},
+    {"id": "dev-04", "question": "Can June take penicillin?", "answerable": true, "gold_documents": ["08-pediatrician.md"], "required_facts": ["allerg"]},
+    {"id": "dev-05", "question": "What number do I call to claim Evelyn's own life insurance policy, and how much is it for?", "answerable": true, "gold_documents": ["03-life-insurance-summary.md"], "required_facts": ["800-555-0142", "$600,000"]},
+    {"id": "dev-06", "question": "Where are the keys to the safe deposit box?", "answerable": true, "gold_documents": ["10-safe-deposit-box.md"], "required_facts": ["blue envelope", "Ruth"]},
+    {"id": "dev-07", "question": "How long does the family keep health insurance through Evelyn's job?", "answerable": true, "gold_documents": ["15-work-benefits.md"], "required_facts": ["end of the month", "six"]},
+    {"id": "dev-08", "question": "What happens to our photos if the credit card is closed?", "answerable": true, "gold_documents": ["13-subscriptions.md"], "required_facts": ["Cloudshelf", "60 days"]},
+    {"id": "dev-09", "question": "What is the passcode for Evelyn's phone?", "answerable": false, "gold_documents": [], "required_facts": []},
+    {"id": "dev-10", "question": "How much is in the emergency fund right now?", "answerable": false, "gold_documents": [], "required_facts": []}
+  ]
+}
