@@ -42,6 +42,13 @@ rm -rf /home/sprite/icm.old; [ ! -d /home/sprite/icm ] || mv /home/sprite/icm /h
 mv /home/sprite/icm.new /home/sprite/icm
 """
 
+HEALTH = """
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s http://127.0.0.1:8080/healthz | grep -q {commit} && echo "{commit} is running" && exit 0; sleep 1
+done
+echo "{commit} does not answer"; exit 1
+"""
+
 
 def setup_script(*, fresh_synthetic=False):
     # Explicitly requested for a brand new synthetic installation only.
@@ -117,6 +124,8 @@ def main() -> None:
         "--host", "0.0.0.0", "--port", "8080", "--no-access-log",
         quiet=True,  # the reply repeats the connection ids, here and below
     )
+    # Registering the same settings again leaves the old process running.
+    fly("services", "restart", args.sprite, "http", quiet=True)
     known = subprocess.run([args.fly, "sprites", "automations", "get", args.sprite, TICK, "-o", args.org],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # Three minutes: retries of messages can take 42 seconds and the daily recheck 60.
@@ -126,6 +135,7 @@ def main() -> None:
     if args.public:
         fly("config", "update", args.sprite, "--url-auth", "public")
     fly("url", args.sprite)
+    fly("exec", "-s", args.sprite, "--", "sh", "-c", HEALTH.format(commit=commit.strip()[:7]))
 
 
 if __name__ == "__main__":
