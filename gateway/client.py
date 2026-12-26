@@ -23,10 +23,13 @@ _FORBIDDEN_HEADERS = {"authorization", "x-api-key", "api-key", "cookie"}
 class GatewayError(RuntimeError):
     """A call failed. The message has no response body, which could hold private text."""
 
-    def __init__(self, provider: str, message: str, status: int | None = None) -> None:
+    def __init__(
+        self, provider: str, message: str, status: int | None = None, response: httpx.Response | None = None
+    ) -> None:
         super().__init__(f"{provider}: {message}")
         self.provider = provider
         self.status = status
+        self.response = response  # for code that knows which fields are safe to keep
 
 
 class GatewayNotConfigured(GatewayError):
@@ -99,7 +102,7 @@ class HttpGateway:
         except httpx.HTTPError as error:
             raise GatewayError(provider, type(error).__name__) from None
         if response.is_error:
-            raise GatewayError(provider, f"HTTP {response.status_code}", response.status_code)
+            raise GatewayError(provider, f"HTTP {response.status_code}", response.status_code, response)
         return response
 
 

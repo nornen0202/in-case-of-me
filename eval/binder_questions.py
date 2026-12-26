@@ -28,7 +28,7 @@ from binder.answer import TOP_K, Answer, Verdict
 from binder.documents import Chunk, split
 from binder.extract import LineExtractor, Picking
 from binder.methods import CHOSEN, METHODS, extractor, pinecone, searched_chunks
-from binder.model import FreeModel, ModelAnswerer, ModelLimit
+from binder.model import FreeModel, GiveUp, ModelAnswerer
 from binder.search import Hit, Search, WordSearch
 from binder.sources import LocalFolder
 from eval.simulate import git_commit
@@ -67,8 +67,8 @@ def score(questions: list[dict], answers, found: Found) -> list[dict]:
     for q in questions:
         try:
             answer = answers.ask(q["question"])
-        except ModelLimit as limit:
-            print(f"stopped before {q['id']}: {limit}", file=sys.stderr)
+        except GiveUp as reason:
+            print(f"stopped at {q['id']}: {reason}", file=sys.stderr)
             break
         hits = found.hits[q["question"]]
         rows.append({
@@ -121,7 +121,7 @@ def main() -> int:
     parser.add_argument("--choose", action="store_true", help="find the threshold (tuning set only)")
     parser.add_argument("--min-score", type=float, default=None, help="default: the chosen one")
     parser.add_argument("--model", help="method D: a model id ending in :free; --method is its fallback")
-    parser.add_argument("--max-calls", type=int, default=13)
+    parser.add_argument("--max-calls", type=int, default=24)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
     if args.choose and args.set != "tune":
@@ -148,7 +148,7 @@ def main() -> int:
     if args.choose:
         threshold, table = choose(questions, chunks, found, picking, method)
     found.min_score = threshold if threshold is not None else 0.0
-    model, fallbacks = None, {}
+    model, about_model = None, None
     if args.model:
         if args.search != "pinecone" or threshold is None:
             parser.error("--model needs --search pinecone and a threshold for its fallback")
@@ -157,10 +157,16 @@ def main() -> int:
         seen = Found(passages.name, {q["question"]: passages.search(q["question"], TOP_K) for q in questions}, 0.0)
         model = FreeModel(gateway, args.model, max_calls=args.max_calls)
         fallback = extractor(method, found, chunks, ["Evelyn"], picking)
-        asking = ModelAnswerer(seen, model, fallback, why=fallbacks, stop_at_limit=True)
+        asking = ModelAnswerer(seen, model, fallback, give_up_at=3)
         rows = score(questions, asking, seen)
         for row, question in zip(rows, questions):
-            row["fallback_because"] = fallbacks.get(question["question"])
+            row["call_failed"] = asking.call_failed.get(question["question"])
+            row["not_usable"] = asking.not_usable.get(question["question"])
+        about_model = {
+            "asked_for": model.model_id, "answered_by": sorted(model.answered_by), "calls": model.calls,
+            "fallback": method, "fallbacks_after_failed_calls": len(asking.call_failed),
+            "fallbacks_after_replies_that_could_not_be_used": len(asking.not_usable), "failures": model.failures,
+        }
     else:
         rows = run(questions, chunks, found, picking, method)
     result = {
@@ -169,8 +175,7 @@ def main() -> int:
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": git_commit(),
         "search": search.name, "method": method, "top_k": top_k,
-        "model": model and {"asked_for": model.model_id, "answered_by": sorted(model.answered_by),
-                            "calls": model.calls, "fallbacks": len(fallbacks)},
+        "model": about_model,
         "questions_asked": len(rows), "questions_in_set": len(questions),
         "min_score": threshold, "picking": asdict(picking),
         "counts": count(rows), "questions": rows,
