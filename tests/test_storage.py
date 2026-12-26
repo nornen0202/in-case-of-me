@@ -294,7 +294,7 @@ def test_a_real_process_kill_leaves_no_lock_behind(world, tmp_path):
 
     def run(point):
         command = [sys.executable, "-c", KILLED, str(world.path), str(log), point]
-        return subprocess.run(command, cwd=ROOT, timeout=60).returncode
+        return subprocess.run(command, cwd=ROOT, timeout=180).returncode
 
     assert run("after_delivery") == 9
     assert run("never") == 0

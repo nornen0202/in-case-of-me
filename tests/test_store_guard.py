@@ -261,7 +261,7 @@ def test_starts_again_after_a_killed_process_left_its_files(tmp_path, demo, mome
         path.unlink()
         seed(path)
     command = [sys.executable, "-c", DIES, str(path), "demo" if demo else "real", moment]
-    assert subprocess.run(command, cwd=ROOT, timeout=60).returncode == 9
+    assert subprocess.run(command, cwd=ROOT, timeout=180).returncode == 9
     assert {p.name.removeprefix(path.name) for p in tmp_path.glob(path.name + "-*")} == left_behind
     st = Store(path, disposable=demo)
     try:

@@ -24,6 +24,7 @@ from core.store import Store
 from gateway.anchors import PineconeAnchors
 
 ROOT = Path(__file__).parent.parent
+PATIENCE = 120  # seconds, only so that a hang ends: a busy computer is no failure
 TICKS = """
 import sys, threading, time
 from app import manage
@@ -57,7 +58,7 @@ class Installation:
         self.web = None
 
     def run(self, *args):
-        return subprocess.run([sys.executable, *args], cwd=ROOT, env=self.env, timeout=60, capture_output=True, text=True)
+        return subprocess.run([sys.executable, *args], cwd=ROOT, env=self.env, timeout=PATIENCE, capture_output=True, text=True)
 
     def start(self):
         port = self.url.rsplit(":", 1)[1]
@@ -65,9 +66,9 @@ class Installation:
             [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", port, "--no-access-log"],
             cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        for _ in range(150):
+        for _ in range(PATIENCE * 10):
             try:
-                return httpx.get(self.url + "/healthz")
+                return httpx.get(self.url + "/healthz", timeout=PATIENCE)
             except httpx.TransportError:
                 assert self.web.poll() is None, "the web server stopped"
                 time.sleep(0.1)
@@ -135,7 +136,7 @@ def test_first_start_kill_and_restart(installation):
     assert first.returncode == 0 and "winters: ACTIVE" in first.stdout and "0 still waiting" in first.stdout
     here.kill()
     assert here.start().status_code == 200
-    assert httpx.get(here.url + "/demo").status_code == 200
+    assert httpx.get(here.url + "/demo", timeout=PATIENCE).status_code == 200
     assert here.run("-m", "app.manage", "tick").returncode == 0
     status = here.run("-m", "app.manage", "status")
     assert status.returncode == 0 and "ledger ok" in status.stdout
@@ -151,7 +152,7 @@ def test_requests_and_ticks_write_at_the_same_time(installation, anchor_delay):
     here.start()
     with closing(Store(here.data / "icm.sqlite")) as store:
         owner = f"{here.url}/o/{Engine(store, SystemClock()).active_token('winters', 'owner')}"
-    client = httpx.Client()  # slow to make, so before the ticks start
+    client = httpx.Client(timeout=PATIENCE)  # slow to make, so before the ticks start
     ticks = subprocess.Popen([sys.executable, "-c", TICKS], cwd=ROOT, env=here.env, text=True,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     lines = iter(ticks.stdout.readline, "")
@@ -170,10 +171,10 @@ def test_requests_and_ticks_write_at_the_same_time(installation, anchor_delay):
     presses = []
     with client, ThreadPoolExecutor(2) as pool:
         # At least 3 seconds, and until enough ticks came in between, however slow this computer is.
-        while (passed := time.monotonic() - began) < 3 or (len(output) < 14 and passed < 60):
+        while (passed := time.monotonic() - began) < 3 or (len(output) < 14 and passed < PATIENCE):
             presses += pool.map(press, range(4))
     ticks.stdin.close()
-    assert ticks.wait(60) == 0, ticks.stderr.read()
+    assert ticks.wait(PATIENCE) == 0, ticks.stderr.read()
     reader.join(10)
     assert {code for code, _ in presses} == {303}
     ticked = [float(line) for line in output if re.fullmatch(r"[\d.]+\n", line)]

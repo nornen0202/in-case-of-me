@@ -2,7 +2,6 @@
 
 import json
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -86,10 +85,11 @@ def test_every_other_outcome_has_its_name_and_nothing_is_tried_twice():
 
 
 def test_a_reply_that_never_comes_does_not_hold_up_the_rest(monkeypatch):
-    monkeypatch.setattr(rc, "SECONDS", 1)
-    began = time.monotonic()
-    results = ask(Services(water=lambda: time.sleep(3)))
-    assert time.monotonic() - began < 2
+    monkeypatch.setattr(rc, "SECONDS", 3)
+    enough, came = threading.Event(), []
+    results = ask(Services(water=lambda: came.append(enough.wait(120))))
+    assert not came  # still waiting, and the rest is here
+    enough.set()
     assert results["water"]["result"] == "not finished in time" and results["funeral"]["result"] == rc.SAME
 
 

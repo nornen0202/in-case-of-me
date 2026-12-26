@@ -94,7 +94,7 @@ def test_the_deployed_files_are_enough_and_hold_no_expected_answers(tmp_path):
         shutil.copy(vp.ROOT / name, tmp_path / name)
         assert b"required_facts" not in (tmp_path / name).read_bytes()
     code = "import app.main, app.manage, ops.prepare_synthetic"
-    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=180)
     assert done.returncode == 0, done.stderr
 
 
