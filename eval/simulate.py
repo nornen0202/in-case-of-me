@@ -373,13 +373,13 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None, help="result file (default: eval/results/)")
     args = parser.parse_args()
 
-    began = time.perf_counter()
+    began, commit = time.perf_counter(), git_commit()  # before anyone edits a file meanwhile
     summary = summarize(simulate(args.schedules, args.seed, args.jobs))
     today = datetime.now(timezone.utc)
     result = {
         "measurement": "M1 release safety (simulation)",
         "seed": args.seed,
-        "commit": git_commit(),
+        "commit": commit,
         "date": today.isoformat(timespec="seconds"),
         "horizon_weeks": 26,
         "tick_minutes": 60,
