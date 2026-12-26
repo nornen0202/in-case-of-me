@@ -5,9 +5,10 @@ All code was written during the event. Nothing was copied from another project.
 | Role | Model | Effort |
 | --- | --- | --- |
 | Implementation | Claude Opus 5.6 (`claude-opus-5-6`), in Claude Code | high |
-| HOLD 인수·복원 시험·M1·앱 연동 | Codex (`gpt-6.3-astra`) | xhigh |
+| Taking over hold, restore tests, M1 and the app's use of them on December 27 | Codex (`gpt-6.3-astra`) | xhigh |
 
 | Date | What happened |
 | --- | --- |
 | 2026-12-26 | State machine, ledger, outbox, simulator (M1), gateway client, quote check, try-it page, fictional binder, and scripts for the platform checks. No Fly.io account used yet. |
-| 2026-12-27 | 기존 미커밋 작업을 별도 사본에서 이어받아 시간 검사, 링크 무효화, M1, 지정인 양식과 데모 재생을 검증했다. 외부 서비스는 사용하지 않았다. |
+| 2026-12-27 | Hold when time looks wrong, with tests for restored disks, a new M1 judge, and replay in the try-it page. A converter for older databases was written and taken out again, because there was nothing to convert. Opening a database now checks only its format number, so a killed process no longer blocks the next start. |
+| 2026-12-27 | Quoted answers without a model: search through Pinecone or in the app, line picking, quote check, refusal. Inbox pages, preset questions, session limits, named boundary tests, scorer for the binder questions. |

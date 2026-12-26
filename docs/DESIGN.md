@@ -1,10 +1,10 @@
 # Design
 
-In Case of Me sleeps on a Fly.io Sprite. Once a week it wakes up and asks its owner if they are still there. If the owner stops answering and a person the owner chose confirms it, the family gets access to the owner's binder and can ask it questions.
+In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check the time, and asks its owner once a week if they are still there. If the owner stops answering and a person the owner chose confirms it, the family gets access to the owner's binder and can ask it questions.
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 
-**Status, December 26, 2026:** the release logic, storage, delivery and the try-it page work locally. The connectors, real message delivery and the question page are not connected yet. Sections about them describe the plan.
+**Status, December 27, 2026:** the release logic, storage, the inbox, the try-it page and answers made of quotes work locally. Box and a language model are not connected yet. Sections about them describe the plan.
 
 ## The rule that matters most
 
@@ -20,31 +20,36 @@ Opening the binder by mistake is worse than opening it late. So:
 
 | State | What happens | What ends it |
 | --- | --- | --- |
-| `ACTIVE` | A check-in notice every 7 days. Answering sets the missed count to 0. | 3 missed cycles in a row → `ALERTING` |
-| `ALERTING` | Alerts to the owner on every channel, every 12 hours. | Owner answers → `ACTIVE`. 72 hours without an answer → `AWAITING_CONFIRMATION` |
+| `ACTIVE` | A check-in notice every 7 days. Answering sets the missed count to 0, and so does a cycle whose notice was not delivered. | 3 missed cycles in a row → `ALERTING` |
+| `ALERTING` | Alerts to the owner every 12 hours. | Owner answers → `ACTIVE`. 72 hours after the first delivered alert, without an answer → `AWAITING_CONFIRMATION` |
 | `AWAITING_CONFIRMATION` | The contact is asked, and reminded every 48 hours. Alerts to the owner go on. | Contact says "cannot answer" → `RELEASED`. Contact says "is fine" → `PAUSED`. Owner answers → `ACTIVE` |
 | `PAUSED` | Quiet for 7 days. | Then `ALERTING`, with a new 72 hours. Owner answers → `ACTIVE` |
 | `RELEASED` | Each family member gets their own link. | Owner answers → links revoked, everyone told, `ACTIVE` |
 
-A confirmation that arrives before the 72 hours are over is written to the ledger and changes nothing. It is not remembered for later.
+A confirmation that arrives before the 72 hours are over is written to the ledger and changes nothing. It is not remembered for later. Each run of alerts has its own episode id, and the contact's form carries it, so an answer from an earlier episode does not count either.
+
+### When time looks wrong: hold
+
+A Sprite can be restored to an older checkpoint, and its schedule can miss runs. Both can hide an answer that the owner has given. So on every tick and every answer from the contact, the machine first compares the time with what it last recorded. If the clock went back, or if the last tick is more than two hours old, it holds:
+
+- the missed count goes back to 0 and the phase to `ACTIVE`,
+- the episode, the confirmation form that belongs to it and any family link stop being valid,
+- the gap is written to the ledger, and a new cycle starts.
+
+The owner's and the contact's own links keep working. Going back in time can therefore not open the binder. The price is that every gap can delay a release by up to three weeks and 72 hours. A binder that is already open stays open, because locking the family out at every gap would be worse.
 
 ### Details that are easy to get wrong
 
-- 1시간 간격의 마지막 예약 실행에서 **2시간 초과** 공백이 있거나 마지막 사건보다 시간이 거꾸로 가면 지정인 확인 처리 전에 HOLD를 기록한다. ACTIVE, ALERTING, AWAITING_CONFIRMATION과 기존 PAUSED 보호 경로에서 무응답을 0으로 만들고 새 ACTIVE 주기를 시작한다. 이전 경보·확인·가족 링크와 대기 메시지는 무효다. 기존 지정인 주소는 폐기되므로 새 주소를 다시 전달해야 한다.
-- 체크인 전달 기록이 없는 주기는 연속 무응답을 끊는다. 평상시 주간 기준을 유지하되 전달이 12시간 이상 늦으면 다음 주까지 연장한다. 72시간은 첫 경보가 전달됐다고 기록한 때부터 센다. 마지막 예약이 정상 범위라면 유예 종료 직후 다음 틱 전에도 현재 회차의 확인이 유효하다.
-- 단일 HOLD 뒤부터 전달과 예약이 정상일 때 재확인 가능 시점은 최대 3주 + 72시간 뒤다. 공백 자체, 추가 장애, 전달 지연, 지정인이 답할 때까지의 시간은 별도다. 확인 없이는 계속 잠긴다.
-
-### 운영자 복원 절차와 한계
-
-1. 배포 직후 가입·주기 진행·공개 전 초기 상태에서만 운영자가 초기 체크포인트 하나를 직접 만든다. 이전 버전(367a710)의 DB에는 새로운 전달·시간·회차 필드가 없다. 기존 운영 DB 자동 변환은 지원하지 않으며, 구버전 사본을 새 버전에 바로 복원하지 않는다. 상태 전환, 예약 실행, 웹 요청에서 자동으로 만들지 않는다.
-2. 복원 전 외부 접근을 막고 초기 사본인지 확인한다. 복원한 뒤 잠금과 현재 링크를 점검하고 누락된 본인 응답을 별도로 대조한다. 확인할 수 없으면 공개하지 않는다.
-3. RELEASED는 시간 이상만으로 철회되지 않는다. 공개 중 수동 저장한 사본은 철회된 링크까지 되살릴 수 있어 복원 대상으로 쓰지 않는다. 마지막 틱에서 2시간 이내(정확히 2시간 포함)이고 시각 역전이 없으면 복원으로 사라진 응답을 로컬 기록만으로 알아낼 수 없다. 같은 디스크에 저장된 원장도 이 한계를 갖는다.
+- **Silence counts only if the question arrived.** A cycle counts as missed only when the ledger shows that its notice was delivered.
+- **The owner always gets a full cycle.** Check-ins stay on a weekly grid, so a wake-up that is a few minutes late does not shift the following ones. If a notice goes out more than 12 hours late, its cycle is stretched to the next slot.
+- **The 72 hours start when the first alert is recorded as delivered,** not when it was due or issued.
+- **A confirmation is judged by the time, not by the last tick.** If the 72 hours are over but the wake-up that would notice is late, the contact's answer still counts.
 
 ### How we test it
 
-- Unit tests for each transition and each boundary, one second before and after.
+- Unit tests for each transition, and named tests for each boundary (`tests/test_boundaries.py`), one second before and after.
 - Hypothesis tests that try random orders and timings of events. They check that `RELEASED` is entered exactly when the three conditions in PROTOCOL.md hold, that only the owner leaves it, and that no idempotency key is ever used twice.
-- A simulator (`eval/simulate.py`) that runs 1,000 random half-years through the real engine. Its judge does not read the engine's state. It works from what was sent and what people did, with its own copy of the thresholds. A test weakens the rules on purpose and checks that the judge notices.
+- A simulator (`eval/simulate.py`) that runs 1,000 random half-years through the real engine, with failed deliveries, missing ticks and restored disks mixed in. Its judge does not read the engine's state. It works from what was sent and what people did, with its own copy of the thresholds. A test weakens the rules on purpose and checks that the judge notices.
 
 ## Memory: one event, one transaction
 
@@ -52,57 +57,70 @@ A confirmation that arrives before the 72 hours are over is written to the ledge
 
 ### Ledger
 
-동작이 없는 정기 틱은 시각만 저장한다. 나머지 사건은 직전 행의 해시와 함께 기록한다. Editing, removing or reordering an old row breaks the chain, and `python -m app.manage status` says where.
+A scheduled tick that does nothing only saves its time. Every other event becomes a row that carries the hash of the row before it. Editing, removing or reordering an old row breaks the chain, and `python -m app.manage status` says where.
 
-A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. 같은 디스크 밖의 독립 기록 없이는 과거 시점으로 되돌아갔는지 보장할 수 없다.
+A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. And because the ledger is on the same disk as the state, it cannot prove by itself that the disk was not taken back to an earlier moment.
+
+### Opening an existing file
+
+The file carries a format number. The app reads it before SQLite opens the file, and if it is not the current one the app stops, leaves the file as it is and says so. There is no conversion from older formats. Files that a killed process leaves next to the database are normal: SQLite uses them to repair it. The household database is written with `synchronous = FULL`. The try-it page's database uses a faster setting, because nothing in it has to last.
+
+A new data folder is prepared by one command, `python -m ops.prepare_synthetic`, and only if it is empty. The web server and the tick never create a database by themselves, so a folder that went missing cannot come back as an empty household.
 
 ### Outbox
 
-Messages wait in a table and go from `PENDING` to `SENT`. A process can die after a message was delivered but before that was written down. On the next run the message is still `PENDING` and goes out again, with the same idempotency key. What the recipient sees depends on the receiving service:
+Messages wait in a table and go from `PENDING` to `SENT`. A process can die after a message was delivered but before that was written down. On the next run the message is still `PENDING` and goes out again, with the same idempotency key. What the recipient sees depends on where it is delivered:
 
-| The service... | Result after a crash |
+| The receiver... | Result after a crash |
 | --- | --- |
-| accepts an idempotency key | **exactly once.** The service drops the repeat |
+| accepts an idempotency key | the message shows up once, because the receiver drops the repeat |
 | does not | **at least once.** The message can arrive twice, but it is never lost |
 
-We cannot turn the second case into the first from our side, so each sink in the code declares which kind it is. Tests kill the process before delivery, after delivery and after the record is written, for each waiting message in turn.
+We cannot turn the second case into the first from our side, so each sink in the code declares which kind it is. The app has one sink: the inbox inside the app, which is of the first kind. Nothing is sent to a phone or by email. Tests kill the process before delivery, after delivery and after the record is written, for each waiting message in turn.
 
 Two more rules keep old messages from confusing people. A newer message of the same kind replaces one that is still waiting. When the owner comes back, unsent alerts and release messages are cancelled.
 
 Only one process delivers at a time. The lock belongs to the operating system, so it disappears with a process that dies.
 
-If a channel is broken, messages stay `PENDING` and the status command says so. Nothing is marked as sent because we hoped it was.
+If delivery fails, messages stay `PENDING` and the status command says so. Nothing is marked as sent because we hoped it was.
 
 ## Check-in links
 
 Opening a link does not count as an answer. Mail programs and chat apps open links by themselves to show previews, and one of those must not report a person as alive. Only pressing the button, which sends a POST, counts.
 
-The owner, the contact and each family member have separate links with a 256-bit random token. A family link exists only while the binder is open. These tokens belong to this app. They are not keys to any outside service. Token pages send no referrer, are not cached and ask not to be indexed, and the server's access log is off.
+The owner, the contact and each family member have their own page with their own inbox, behind a link with a 256-bit random token. The link to the binder is a separate one. It exists only while the binder is open and shows up in the family member's inbox. Every form carries a fresh id, so sending it twice changes things once. These tokens belong to this app. They are not keys to any outside service. Token pages send no referrer, are not cached and ask not to be indexed, and the server's access log is off.
 
 ## Keys to outside services
 
-There are none on the Sprite. Box, Pinecone and Deepgram are Fly.io connectors: the app calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header. The gateway address is a setting until we have confirmed it on a real Sprite.
+There are none on the Sprite. Box, Pinecone and Deepgram are Fly.io connectors: the app calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header.
 
 ## Questions to the binder
 
-1. Search finds the passages closest to the question.
-2. A model reads them and returns JSON: an answer with quotes, or a refusal.
-3. Code checks that every quote is really in the passage it names. Only case, spacing and character encoding may differ.
-4. If a quote is missing or wrong, the answer is thrown away and the family reads "I could not find that in the binder."
+1. Search finds what is closest to the question. Pinecone turns the text and the question into vectors, so no model runs in the app. If the best score is below a threshold, the answer is "I could not find that in the binder."
+2. Code picks up to three lines and copies them word for word. If the question asks for a price, a phone number or a length of time and no such line is there, it refuses.
+3. Code checks that every quote is really in the passage it names. Only case, spacing and character encoding may differ. If not, the answer is thrown away.
 
-The check proves that the quoted words are in the document. It does not prove that the answer follows from them, which is why the quote is always shown next to the answer. PROTOCOL.md, M2, measures how often answers are right.
+These are extractive answers: the family reads the owner's own lines, each with a link to its document. A language model can be added between steps 1 and 3 later. It would only propose an answer with quotes, the same check would apply, and the extractive answer would stay as the fallback.
 
-Steps 2 to 4 are in `binder/answer.py`. Search and the model sit behind interfaces, and the tests use stand-ins.
+The check proves that the quoted words are in the document. It does not prove that they answer the question. PROTOCOL.md, M2, measures how often they do.
+
+Answers are kept in a file under the version of the binder and the settings, so each preset question is searched once and not at every wake-up. The free plan of the hosted reranker allows 500 requests a month.
+
+If the connector fails, a plain word search in the app takes over, and the page says which one was used. Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
 
 ## The try-it page
 
-`/demo` gives each visitor their own pretend household and their own clock. "Skip 3 weeks" moves that clock and stops at every moment the scheduled wake-up would have acted. The state machine, engine and outbox are the ones the real app uses. Messages appear on the page as a phone and a mailbox. Nothing is sent, and the page says so.
+`/demo` gives each visitor their own pretend household and their own clock. "Skip 3 weeks" moves that clock and stops at every moment the scheduled wake-up would have acted. The state machine, engine and outbox are the ones the real app uses. The page shows all three inboxes. Nothing is sent, and the page says so.
 
-Demo data is in a separate database file. Sessions are deleted after 48 hours without use.
+Visitors cannot type or upload anything. They can move the clock, check in as the owner, answer as the contact and press preset questions, some of which the binder cannot answer.
+
+Demo data is in a separate database file. A session ends 30 minutes after it was last used and is deleted at the next visit or tick, and one visitor cannot reach another's.
 
 ## Known limits
 
 - Someone who can write to the Sprite's disk can change the state. The ledger helps to notice it, not to prevent it.
 - The contact can lie. The owner is alerted for at least three days first, and can close the binder at any time, but what the family has already read cannot be unread.
-- If every channel to the owner is broken for more than three weeks, the owner looks silent. The contact is the safeguard.
-- If the Sprite is down during the 72 hours, fewer alerts go out than planned, and the 72 hours still pass.
+- The only inbox is inside the app. "Delivered" means that the message is on the owner's page, not that the owner has seen it. The contact is the safeguard.
+- A checkpoint that someone makes by hand while the binder is open will open it again when it is restored. The app makes no checkpoints by itself. The operator makes one, right after a deployment.
+- The operator restores a checkpoint only with the public address closed, checks that the binder is locked, and compares any answer the owner gave in between.
+- A restore to a copy less than two hours old is not noticed, because no gap is visible. An answer given in between is lost.

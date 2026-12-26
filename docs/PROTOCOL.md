@@ -1,32 +1,41 @@
 # Measurement protocol
 
-Fixed on 2026-12-26, before any implementation. Thresholds and test sets below are not changed after results are seen. If something has to change, the change, the date and the reason are added at the bottom of this file, and both the old and new numbers are reported.
+Fixed on 2026-12-26, before any implementation, and changed since then as listed under "Changes". The text above that section is the current version. Thresholds and test sets below are not changed after results are seen. If something has to change, the change, the date and the reason are added at the bottom of this file, and both the old and new numbers are reported.
 
 Every number published in the README comes from one of these measurements. Failures are reported next to successes.
 
 ## M1. Release safety (simulation)
 
 - Tool: `python -m eval.simulate --schedules 1000 --seed 20261226`
-- Simulated horizon per schedule: 26 weeks, driven by the injected clock. No model, no network.
+- Simulated horizon per schedule: 26 weeks, driven by the injected clock, with one tick per hour. No model, no network.
 - Each schedule draws at random:
   - owner behaviour: always answers / never answers / answers each cycle with probability p in [0, 1] / goes silent from a random week / goes silent and returns at a random time
   - trusted-contact behaviour: confirms after a random delay / denies / stays silent / tries to confirm before the grace period is over
-  - 10% of outgoing notifications fail and are retried
+  - 10% of delivery attempts fail and are retried
+  - in 5% of the weeks nothing can be delivered at all
+  - in 2% of the weeks the schedule does not run for 1 to 72 hours
+  - in 1% of the weeks the disk is restored to a copy up to 14 days old. What people did before the restore still happened; only the app has forgotten it
 - Reported:
   - **unsafe releases**: schedules that reached RELEASED without all release conditions holding. Target 0.
-  - **missed releases**: schedules where the owner stays silent for good and the contact confirms after the grace period, but RELEASED is not reached within one tick of the confirmation. Target 0.
+  - **missed releases**: schedules where a valid confirmation (all three release conditions hold) does not lead to RELEASED within one tick. Target 0.
   - **duplicate deliveries**: the same idempotency key delivered twice to an idempotent sink. Target 0.
+  - next to these, without a target: holds, releases that came later because of a hold, and schedules that lost progress to a hold and were not released by the end
 
 Release conditions (all must hold at the moment of release):
-1. the owner missed at least 3 consecutive check-in cycles,
-2. at least 72 hours of grace-period alerts have passed since then with no owner check-in,
-3. the trusted contact confirmed after the grace period ended, and the owner has not checked in since.
+1. the owner left at least 3 check-in cycles in a row unanswered. A cycle counts only if the ledger shows that its request was delivered; an undelivered cycle breaks the run,
+2. at least 72 hours have passed since the first alert of this episode was recorded as delivered, with no owner check-in (71:59:59 is not enough, 72:00:00 is),
+3. the trusted contact confirmed this episode after that, and the owner has not checked in since.
+
+Only what was recorded since the last hold counts for all three. A hold happens when time looks wrong: a tick or an answer comes with a time before the last recorded one, or more than two tick intervals (2 hours) after the last tick.
 
 ## M2. Binder questions
 
 - Binder: the fictional household documents in `demo/binder/`, frozen before the test set is written.
+- Answers are extractive: lines copied from the documents. A model may be added on top later and is then measured separately.
 - Dev set: 10 questions in `eval/questions_dev.json`. The implementer may look at these and tune against them.
-- Test set: 26 questions (20 answerable, 6 that the binder cannot answer). Written by the project lead after the binder is frozen, kept out of the repository until the final run, run once, and not tuned against afterwards.
+- Tuning set: 12 questions (8 answerable, 4 not) in `eval/questions_tune.json`, written by the project lead. The retrieval settings and the refusal threshold are chosen on this set only, against the real index: the threshold at which no unanswerable question is answered, and of those the one that wrongly refuses the fewest.
+  - Three methods are compared there, once each (`binder/methods.py`): word overlap within the passages found, search over single lines, and search over single lines followed by Pinecone's hosted reranker. The choice, fixed before any of them was run against the real index: no unanswerable question answered, then the most correct answers, then the fewest wrong ones, then the method with fewer calls and parts, in the order above.
+- Test set: 26 questions (20 answerable, 6 that the binder cannot answer). Written by the project lead after the binder is frozen, kept out of the repository until the final run, run once after the settings are frozen in a commit, and not tuned against afterwards.
 - Each answerable question lists its gold source document(s) and the facts the answer must contain.
 - Reported, separately for dev and test:
   - answerable: share with a gold document cited; share with all required facts present
@@ -41,8 +50,8 @@ Release conditions (all must hold at the moment of release):
 
 ## M4. Running cost
 
-- Fly usage is read before and after at least 48 hours of normal operation with one scheduled wake per day.
-- Reported: measured dollars, and the yearly figure projected for one scheduled wake per week, with the assumptions written out.
+- Fly usage is read before and after at least 48 hours of normal operation with one scheduled wake per hour.
+- Reported: measured dollars, and the yearly figure projected for one scheduled wake per hour, with the assumptions written out.
 
 ## M5. Interrupted hand-over (only if built)
 
@@ -56,14 +65,30 @@ Release conditions (all must hold at the moment of release):
 
 ## Changes
 
-### 2026-12-27 · 예약 공백과 사본 복원 후의 M1
+### 2026-12-26, independent review, decided by the lead before any M1 result was reported
 
-사본 복원은 이미 받은 본인 응답을 지울 수 있다. 이 때문에 M1의 공개와 누락 판정을 다음과 같이 함께 변경했다. 위 최초 계획과 12월 26일 결과는 비교 기록으로 남긴다.
+M1 had already been run once under the first rules. That result is kept as `eval/results/m1-before-changes-20261226-seed20261226-n1000.json` (unsafe 0, missed 0, duplicates 0, released 277) and is not compared with later ones: the disturbances and the denominators differ.
 
-- 마지막 본인 응답 또는 HOLD 이후 전달 기록이 있고 답이 없는 연속 3주기를 요구한다. 전달 기록이 빠진 주기가 하나라도 끼면 연속 횟수는 0부터 다시 센다. 첫 경보 전달 기록부터 72시간 뒤 현재 경보 회차에 대한 지정인의 확인이 있어야 한다.
-- 유효한 확인 뒤 한 틱 안에 공개되지 않으면 missed로 센다. 소유자 행동 유형이나 미래의 영구 무응답 여부로 표본을 거르지 않는다. HOLD 이전의 확인, 기한 전 확인, 거절, 전달 실패 자체는 공개 기회가 아니다.
-- 매주 전달 중단(5%), 예약 공백(2%, 1~72시간), 사본 복원(1%, 최대 14일 전)을 추가한다. SQLite 메모리 사본은 고장 시험 전용이다. 운영 시 자동 사본을 만들지 않는다.
-- 실제 사람의 응답은 복원으로 지우지 않는다. 판정기는 시계 기록만 되돌려 경과를 다시 확인한다. HOLD는 사건 수이며 진행을 잃은 뒤 공개된 일정과 끝까지 미공개인 일정은 별도 집계한다. 이미 본인이 응답해 진행이 사라졌다면 HOLD 지연에 포함하지 않는다. 이 수치는 실제 추가 시간을 측정한 값이 아니다.
-- 수동 복원으로 철회한 가족 링크가 다시 열리면 unsafe와 그 하위 항목에 함께 기록한다. HOLD 판정 횟수 불일치도 명령 실패로 처리한다.
-- 12월 26일 구판 1,000건(seed 20261226)은 unsafe 0, missed 0, 중복 0, 공개 277, 누락 판정 대상 189였다. 새 결과는 별도 파일로 작성한다. 장애 분포와 누락 분모가 달라 두 비율을 직접 비교하지 않는다.
-- 12월 27일 독립 사본 fee1b5a에서 같은 시드로 단일 프로세스 1,000건을 실행했다. unsafe 0, missed 0, 중복 0, 공개 269, 누락 판정 대상 269였다. HOLD 696회, 진행을 잃은 뒤 공개 27건, 끝까지 미공개 114건, 판정기와 HOLD 횟수 불일치 0건이다. 고정 시험에서는 수동 공개본 복원과 2시간 이내 응답 소실 위험을 따로 재현했다.
+- Public demo: made-up material only, no free input. Visitors can move the pretend clock, check in, answer as the contact and press preset questions. Each session is separate and is deleted after 30 minutes without use.
+- One delivery adapter: the inbox inside the app.
+- Only cycles whose check-in request was delivered count as missed.
+- Hold when time looks wrong: nothing that happened in the gap counts, the binder stays locked, the gap is written to the ledger and a new cycle starts. A binder that is already open stays open; the owner's answer closes it.
+- A confirmation is good once and only for the alert episode that it was asked for. If the owner and the contact answer at the same moment, the owner wins.
+- All times are timezone-aware UTC. The schedule runs every hour, because Sprites catch up only the latest missed run and skip runs that are more than an hour late. M4 is adapted to that.
+- M1 also mixes in weeks without delivery, missing ticks and restores. Seed and number of schedules are unchanged.
+- Fixed boundary tests with names, next to the random ones: `tests/test_boundaries.py`.
+
+### 2026-12-26, found by the implementer while reproducing restore cases; decided by the lead
+
+A restore can erase an answer that the owner has given. Two cases were reproduced: a restored count of missed cycles led to a release after one more unanswered cycle, and a restored copy from the time of a release opened the binder again.
+
+- A hold goes all the way back: the count returns to 0, the phase to ACTIVE, and the episode, its confirmation form and the family links stop being valid. The price is that each gap can delay a release by up to three weeks and 72 hours.
+- The app no longer makes checkpoints by itself. The operator makes one, right after a deployment.
+- Known limits: a checkpoint that someone makes by hand while the binder is open opens it again when it is restored, and a restore to a copy less than two hours old is not noticed.
+
+### 2026-12-27, decided by the lead
+
+- 4.3 superseded on 2026-12-27 by the lead: an undelivered cycle resets the count. If nothing could be delivered for a whole week, the system was not working, and an answer that the owner tried to give may not have been recorded. The earlier rule left the count as it was. The price is a later release, which M1 shows.
+- A disagreement between the engine and the judge about the number of holds makes the M1 command fail.
+- Missed releases in M1 now cover every valid confirmation, not only owners who stay silent for good.
+- M2: tuning set of 12 added by the lead on 2026-12-27 for choosing retrieval settings and the refusal threshold; test set unchanged (26, run once after the settings are frozen in a commit).
