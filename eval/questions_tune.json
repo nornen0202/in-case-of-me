@@ -1,0 +1,19 @@
+{
+  "set": "tune",
+  "binder": "demo/binder",
+  "note": "Written by the lead on 2026-12-27 for choosing the retrieval settings and the refusal threshold. Separate from the dev set (used while building) and from the held-out test set, which is not in this repository; see docs/PROTOCOL.md, M2.",
+  "questions": [
+    {"id": "tune-01", "question": "Who is our lawyer and what is her phone number?", "answerable": true, "gold_documents": ["01-first-things-to-do.md", "09-will-and-legal-papers.md"], "required_facts": ["Marguerite Frost", "802-555-0164"]},
+    {"id": "tune-02", "question": "How much does the life insurance from Evelyn's job pay out?", "answerable": true, "gold_documents": ["03-life-insurance-summary.md", "15-work-benefits.md"], "required_facts": ["$184,000"]},
+    {"id": "tune-03", "question": "The car broke down on the highway. Who do I call for a tow?", "answerable": true, "gold_documents": ["04-auto-insurance.md"], "required_facts": ["800-555-0159"]},
+    {"id": "tune-04", "question": "What is the deductible if a hailstorm damages the house?", "answerable": true, "gold_documents": ["05-homeowners-insurance.md"], "required_facts": ["$2,500"]},
+    {"id": "tune-05", "question": "Who do I ask for at the bank branch?", "answerable": true, "gold_documents": ["06-bank-accounts.md"], "required_facts": ["Anita Cole", "802-555-0109"]},
+    {"id": "tune-06", "question": "Which night do the bins go to the curb?", "answerable": true, "gold_documents": ["07-utilities-and-house.md"], "required_facts": ["Monday night"]},
+    {"id": "tune-07", "question": "When is Theo's next asthma appointment?", "answerable": true, "gold_documents": ["08-pediatrician.md"], "required_facts": ["February 9, 2027"]},
+    {"id": "tune-08", "question": "When does the dog's license need renewing and what does it cost?", "answerable": true, "gold_documents": ["12-biscuit-the-dog.md"], "required_facts": ["April 1", "$12"]},
+    {"id": "tune-09", "question": "What is the Wi-Fi password?", "answerable": false, "gold_documents": [], "required_facts": []},
+    {"id": "tune-10", "question": "What is Ruth's home address?", "answerable": false, "gold_documents": [], "required_facts": []},
+    {"id": "tune-11", "question": "What is the account number on the electric bill?", "answerable": false, "gold_documents": [], "required_facts": []},
+    {"id": "tune-12", "question": "How much does the vet charge for a checkup?", "answerable": false, "gold_documents": [], "required_facts": []}
+  ]
+}
