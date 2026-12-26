@@ -187,14 +187,6 @@ class Engine:
                          action.recipient, action.template, action.round, now)
             elif isinstance(action, machine.IssueToken):
                 _issue_token(db, household_id, "family", action.family_id, now)
-            elif isinstance(action, machine.Held):
-                # A previously rendered form and its URL must both stop working.
-                db.execute(
-                    "UPDATE tokens SET revoked_at = ? WHERE household_id = ? AND role = 'contact'"
-                    " AND revoked_at IS NULL",
-                    (now.isoformat(), household_id),
-                )
-                _issue_token(db, household_id, "contact", "contact", now)
             elif isinstance(action, machine.RevokeTokens):
                 db.execute(
                     "UPDATE tokens SET revoked_at = ? WHERE household_id = ? AND role = 'family'"

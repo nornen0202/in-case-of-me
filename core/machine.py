@@ -255,7 +255,7 @@ def _time_problem(config: Config, state: State, now: datetime) -> str | None:
 
 
 def _hold(config: Config, state: State, reason: str, now: datetime) -> tuple[State, list[Action]]:
-    """Back to the start: no missed cycles, no episode, no valid links."""
+    """Back to the start: no missed cycles, no episode, so no valid form or family link."""
     held = Held(reason, state.last_tick_at, state.phase.value)
     state, notice = _open_cycle(config, replace(state, episode="", grid_start=now, phase_since=now), 0, now)
     cancel = CancelPending(("owner_check_in", "owner_alert", "contact_confirm_request", "family_release"))

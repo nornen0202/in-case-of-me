@@ -201,7 +201,7 @@ def test_reopen_after_delivery_hold_on_owner_return(tmp_path, seconds):
         e.handle("a", OwnerCheckIn())
         assert e.find_token(family) is None
         deliver()
-        assert e.find_token(contact) is None
+        assert e.active_token("a", "contact") == contact
         with st.reading() as db:
             assert sum(x.kind == "DeliveryHold" for x in ledger.entries(db, "a")) == 1
     finally:
@@ -211,8 +211,7 @@ def test_reopen_after_delivery_hold_on_owner_return(tmp_path, seconds):
         e = Engine(st, clock)
         s = e.load("a")[1]
         assert s.phase is Phase.ACTIVE and not s.missed and not s.episode and not s.notice_delivered
-        assert e.find_token(family) is None and e.find_token(contact) is None
-        assert e.active_token("a", "contact") not in (None, contact)
+        assert e.find_token(family) is None and e.active_token("a", "contact") == contact
         Dispatcher(e, {"inbox": Inbox(e)}).run_once("a")
         assert e.load("a")[1].notice_delivered
     finally:

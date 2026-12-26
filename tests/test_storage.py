@@ -325,8 +325,7 @@ def test_restore_after_a_lost_owner_answer_resets_the_whole_run(days, phase):
         assert sum(isinstance(a, Held) for a in actions) == 1
         assert reset.phase is Phase.ACTIVE and reset.missed == 0
         assert not reset.episode and reset.alert_started_at is None
-        assert w.engine.find_token(contact) is None
-        assert w.engine.active_token("h", "contact") not in (None, contact)
+        assert w.engine.active_token("h", "contact") == contact
         assert w.engine.active_token("h", "maya", "family") is None
         assert w.pass_time(days=21, seconds=-1).phase is Phase.ACTIVE
         assert w.pass_time(seconds=1).phase is Phase.ALERTING
@@ -368,7 +367,7 @@ def test_hold_at_delivery_is_saved_and_does_not_credit_the_old_notice():
         dispatcher.run_once("h")
         state = w.engine.load("h")[1]
         assert not state.notice_delivered and state.missed == 0
-        assert w.engine.find_token(old_contact) is None
+        assert w.engine.active_token("h", "contact") == old_contact
         with w.store.reading() as db:
             assert any(row.kind == "DeliveryHold" for row in ledger.entries(db, "h"))
         assert len(dispatcher.run_once("h").sent) == 1

@@ -195,18 +195,18 @@ def test_example_household_uses_reserved_addresses():
     assert emails and all(e.endswith(".example") for e in emails)
 
 
-def test_contact_post_checks_the_clock_before_releasing_and_invalidates_old_forms(home):
+def test_hold_ends_the_old_form_but_the_contacts_link_keeps_working(home):
     home.pass_days(24)
     url = f"/c/{home.token('contact')}"
     old = {"answer": "cannot_answer", "episode": home.state().episode}
     home.clock.advance(timedelta(hours=3))
     assert home.client.post(url, data=old).status_code == 303
-    assert home.state().phase is Phase.ACTIVE and home.state().missed == 0
-    assert home.client.get(url).status_code == 404
-    assert home.client.post(url, data=old).status_code == 404
+    assert home.state().phase is Phase.ACTIVE and home.state().missed == 0 and not home.state().episode
+    page = home.client.get(url)
+    assert page.status_code == 200 and "<button" not in page.text
     home.pass_days(24)
-    new_url = f"/c/{home.token('contact')}"
-    assert new_url != url
-    assert home.client.post(new_url, data=old).status_code == 303
+    assert home.client.post(url, data=old).status_code == 303
     assert home.state().phase is Phase.AWAITING_CONFIRMATION
     assert home.token("daniel") is None
+    assert home.client.post(url, data=old | {"episode": home.state().episode}).status_code == 303
+    assert home.state().phase is Phase.RELEASED
