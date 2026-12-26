@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}About {{ profile.owner_name }}{% endblock %}
+{% block main %}
+<h1>Hi {{ profile.contact_name }}</h1>
+{% if state.phase.value == "AWAITING_CONFIRMATION" %}
+<p>{{ profile.owner_name }} has not answered for more than three weeks. Please try to reach them before you choose.</p>
+<form method="post" action="/c/{{ token }}">
+  <button name="answer" value="is_fine">{{ profile.owner_name }} is fine</button>
+  <button name="answer" value="cannot_answer" class="serious">{{ profile.owner_name }} cannot answer. Open the binder to the family</button>
+</form>
+<p class="note">If you choose nothing, the binder stays closed.</p>
+{% elif state.phase.value == "RELEASED" %}
+<p>The binder is open to the family. If {{ profile.owner_name }} checks in, it closes again.</p>
+{% elif state.phase.value == "PAUSED" %}
+<p>Thank you. I will wait a week before asking {{ profile.owner_name }} again.</p>
+{% else %}
+<p>There is nothing for you to do right now. I will write to you if that changes.</p>
+{% endif %}
+{% endblock %}

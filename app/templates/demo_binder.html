@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}The Winters' binder{% endblock %}
+{% block main %}
+<p><a href="/demo">Back to the demo</a></p>
+<h1>Evelyn's family binder</h1>
+<p class="note">Asking questions is not connected yet. You can read the documents.</p>
+<ul>
+{% for d in documents %}<li><a href="/demo/binder?document={{ d.name }}">{{ d.title }}</a></li>{% endfor %}
+</ul>
+{% if opened %}<article><pre>{{ opened.text }}</pre></article>{% endif %}
+{% endblock %}

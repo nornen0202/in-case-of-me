@@ -1,0 +1,27 @@
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path = Path("data")
+    base_url: str = "http://127.0.0.1:8080"
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
+        return cls(
+            Path(env.get("ICM_DATA_DIR") or cls.data_dir),
+            (env.get("ICM_BASE_URL") or cls.base_url).rstrip("/"),
+        )
+
+    @property
+    def database(self) -> Path:
+        return self.data_dir / "icm.sqlite"
+
+    @property
+    def demo_database(self) -> Path:
+        return self.data_dir / "demo.sqlite"

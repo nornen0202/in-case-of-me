@@ -47,7 +47,10 @@ CREATE INDEX IF NOT EXISTS tokens_by_household ON tokens (household_id, role);
 class Store:
     """One connection guarded by a lock. Other processes are kept out by SQLite itself."""
 
-    def __init__(self, path: str | Path, *, append_only_ledger: bool = True) -> None:
+    def __init__(self, path: str | Path, *, disposable: bool = False) -> None:
+        """`disposable` is for demo sessions: rows may be deleted, and a power cut may lose
+        the last few seconds. The real household never uses it.
+        """
         self.path = str(path)
         self.in_memory = self.path == ":memory:"
         if not self.in_memory:
@@ -56,10 +59,13 @@ class Store:
         self._db = sqlite3.connect(
             self.path, timeout=30, isolation_level=None, check_same_thread=False
         )
-        self._db.execute("PRAGMA synchronous = FULL")
-        self._db.executescript(SCHEMA + ledger.SCHEMA)
-        if append_only_ledger:
-            self._db.executescript(ledger.APPEND_ONLY_TRIGGERS)
+        if disposable:
+            self._db.execute("PRAGMA journal_mode = WAL")
+            self._db.execute("PRAGMA synchronous = NORMAL")
+        else:
+            self._db.execute("PRAGMA synchronous = FULL")
+        triggers = "" if disposable else ledger.APPEND_ONLY_TRIGGERS
+        self._db.executescript(f"BEGIN IMMEDIATE; {SCHEMA} {ledger.SCHEMA} {triggers} COMMIT;")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

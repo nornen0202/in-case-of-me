@@ -1,0 +1,11 @@
+{
+  "household_id": "winters",
+  "owner_name": "Evelyn",
+  "contact_name": "Ruth",
+  "family": {"daniel": "Daniel"},
+  "addresses": {
+    "owner": {"push": "example-topic", "email": "evelyn@winterfamily.example"},
+    "contact": {"email": "ruth@winterfamily.example"},
+    "daniel": {"email": "daniel@winterfamily.example"}
+  }
+}
