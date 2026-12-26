@@ -45,6 +45,7 @@ TITLES = {
     "V7": "Model connector",
     "V8": "Spend limit, sleeping when idle, and reading the usage",
     "V9": "The end of the ledger kept in Pinecone: times, and what a tick costs with it",
+    "V10": "Reading from inside how long the Sprite has slept",
 }
 VERDICTS = ("works", "partly", "fails", "not run")
 
@@ -297,8 +298,20 @@ def v9(run: Runner) -> None:
                " /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; sudo rm -f /tmp/probe_anchor.py")
 
 
+def v10(run: Runner) -> None:
+    clocks = ("python3 -c 'import time; print(*(f\"{n} {time.clock_gettime(getattr(time, n)):.2f}\" for n in"
+              " (\"CLOCK_REALTIME\", \"CLOCK_MONOTONIC\", \"CLOCK_BOOTTIME\")), sep=\", \")'")
+    run.inside("the clocks, awake", clocks)
+    run.inside("the clocks, still awake", clocks)
+    if not run.dry:
+        time.sleep(110)
+        run.observe("before the next command", run.status())
+    run.inside("the clocks, after a sleep", clocks)
+
+
 CHECKS: dict[str, Callable[[Runner], None]] = {
     "V1": v1, "V2": v2, "V3": v3, "V4": v4, "V5": v5, "V6": v6, "V7": v7, "V8": v8, "V9": v9,
+    "V10": v10,
 }
 
 

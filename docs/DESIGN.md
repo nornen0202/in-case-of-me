@@ -4,7 +4,7 @@ In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour t
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 
-**Status, December 27, 2026:** the release logic, storage, the inbox, the anchor, the try-it page and the daily recheck of its answers run on the Sprite. The family's own page says when the binder is open, but does not show documents yet. Asking in your own words was only measured. It is not part of the public service. Box is not connected.
+**Status, December 27, 2026:** the release logic, storage, the inbox, the anchor, the try-it page and the daily recheck of its answers run on the Sprite. When the binder is open, the family's own page shows the same binder as the try-it page, with its documents and the six prepared questions. A public page, `/proof`, shows the agent's own records. Asking in your own words was only measured. It is not part of the public service. Box is not connected.
 
 ## The rule that matters most
 
@@ -50,7 +50,7 @@ The end of the ledger is also kept outside the Sprite: one small record in Pinec
 | an earlier row of this ledger | it lags behind, for example after a failed write. It is brought up to date |
 | not in this ledger | mismatch: hold, with the reason "anchor mismatch" in the ledger |
 | gone, although the ledger says there was one | the same |
-| not readable | see below |
+| not readable, or the connection to it is missing | see below |
 
 A mismatch holds in every phase but one. If both sides say `RELEASED`, the binder stays open and only the epoch goes up. If the disk says `RELEASED` and the anchor does not, the binder closes.
 
@@ -58,7 +58,9 @@ A mismatch holds in every phase but one. If both sides say `RELEASED`, the binde
 
 **Steps back never wait for it.** The owner's answer, the contact's "is fine", a hold and closing the binder are saved at once, and the anchor follows when it can.
 
-**The family's link asks every time.** The page opens only if the anchor was read and fits. If it cannot be read, the page says to try again soon and nothing changes. So a restored disk cannot show an open binder in the minutes before the next tick.
+**A missing connection counts as "not readable".** Once a ledger has had an anchor, it is never treated as one without. If the connection's id gets lost from the settings, no step towards opening is made and the family's page shows nothing, and both the tick's output and the first page say so. A ledger that never had an anchor works without one. `ops/deploy.py` stops when the connection is not set, unless `--without-anchor` is passed.
+
+**The family's link asks every time.** That is true for every single document too. A page opens only if the anchor was read and fits. If it cannot be read, the page says so, shows nothing and tries again by itself after 15 seconds. If a restore took the disk back while both sides say the binder is open, the first visit brings the ledger back in step, looks once more and then shows the binder. So a restored disk cannot show an open binder in the minutes before the next tick.
 
 The write goes out before the local change is final, so the anchor can be ahead if the process dies or the reply is lost in between. Then the next tick finds a mismatch and starts again from zero, which is late but safe.
 
@@ -144,9 +146,9 @@ PROTOCOL.md, M2, says how this was chosen from four methods. Only the fictional 
 
 The check proves that the quoted words are in the document. It does not prove that they answer the question. PROTOCOL.md, M2, measures how often they do.
 
-On the try-it page there are six questions to press and no free text. Their answers are the recorded ones from the measurement, committed in `demo/answers.json` (`ops/prepare_answers.py`), and shown letter by letter, with the Markdown signs of the document. The quotes are looked up in the documents again when the app starts. Pressing a button calls no model and no search service. Asking the binder live is not part of the web service.
+On the try-it page there are six questions to press and no free text. Their answers are the recorded ones from the measurement, committed in `demo/answers.json` (`ops/prepare_answers.py`), and shown word for word, with bold and lists drawn as in the paper. "See it in the paper" opens the document with the quote marked. The quotes are looked up in the documents again when the app starts. Pressing a button calls no model and no search service. Asking the binder live is not part of the web service.
 
-**The daily recheck** (`binder/recheck.py`). The first tick of each day (UTC) asks the six questions again, the same way as in the measurement: one search and one model call per question, no second try, 60 seconds for all. It notes whether the model chose the same quote, refused again, or failed. The page shows that in one line under the recorded answer. The recorded answer and quote never change, and the numbers of M2 stay those of the measured version. A question that failed is asked again the next day.
+**The daily recheck** (`binder/recheck.py`). The first tick after 01:00 UTC asks the six questions again, the same way as in the measurement: one search and one model call per question, 60 seconds for all. The first tick at least six hours later asks those that could not be checked once more, and that is all for the day: at most 12 model calls. It does not start at midnight, because the free model's daily count may just be changing then. It notes whether the model chose the same quote, refused again, or failed. The page shows that in one line under the recorded answer. The recorded answer and quote never change, and the numbers of M2 stay those of the measured version.
 
 Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
 
@@ -158,6 +160,18 @@ Visitors cannot type or upload anything. They can move the clock, check in as th
 
 Demo data is in a separate database file. A session ends 30 minutes after it was last used and is deleted at the next visit or tick, and one visitor cannot reach another's.
 
+## The proof page
+
+`/proof` shows what the agent wrote down about itself: the stage, the last and next wake-up, whether the copy outside fits, the last 48 wake-ups, the ledger with its chain checked at every visit, the daily rechecks, and the results of M1b and M2. It reads the disk and calls nothing.
+
+Ledger rows go out through an allow list (`app/proof.py`): number, time, kind, stage, round, missed count, the reason of a hold, epoch, and the first 8 characters of the hash. Whatever is not on the list does not appear, so a new detail in the ledger cannot slip out. Names, links, message keys and the household's id are not on it.
+
+**Time asleep.** While a Sprite sleeps, one of Linux's clocks stands still and another goes on (V10). Their difference is the time asleep. The first page uses it to tell a visitor how long the Sprite had slept before the visit woke it. Nothing runs in the background for that.
+
+## The pages
+
+Everything works without scripts; the only one counts down to the next wake-up. Fonts and pictures come from the app itself, and the Content-Security-Policy allows nothing else. Documents are drawn from a small part of Markdown (`app/paper.py`), and anything that looks like HTML is shown as text. The fonts are subsets of Literata and Atkinson Hyperlegible Next, both under the SIL Open Font License (`app/static/fonts/`).
+
 ## Known limits
 
 - Someone who can write to the Sprite's disk can change the state. The ledger helps to notice it, not to prevent it.
@@ -166,5 +180,5 @@ Demo data is in a separate database file. A session ends 30 minutes after it was
 - A restore stays unnoticed if the copy is less than two hours old, the owner answered (or the contact said "is fine") after it was made, and nothing written since then reached the anchor. Then that answer left no trace anywhere. It takes a failure of Pinecone and a restore within the same two hours. PROTOCOL.md, M1b, counts how often this happened in the simulation.
 - If the anchor cannot be reached, the binder cannot open and an open one cannot be read until it is back.
 - Whoever can write both to the disk and to the Pinecone index can make them agree.
-- A checkpoint holds the code too. One made before the anchor existed (before `f078990`) brings back a version that does not look at it. Such old checkpoints should be deleted, not restored.
+- A checkpoint holds the code too. One made before the anchor existed (before `f078990`) brings back a version that does not look at it. Those were deleted on December 26. Only the newest checkpoint and the one before it are kept.
 - The app makes no checkpoints by itself. The operator makes one right after a deployment, and restores one only with the public address closed.

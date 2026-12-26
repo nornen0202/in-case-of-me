@@ -1,0 +1,31 @@
+{
+  "check": "V10",
+  "ran_at": "2026-12-26T22:20:56+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "While the Sprite sleeps, CLOCK_MONOTONIC stands still and CLOCK_BOOTTIME goes on. Their difference is the time asleep since the Sprite last started. No permanent process is needed.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "the clocks, awake",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "CLOCK_REALTIME 1798323656.15, CLOCK_MONOTONIC 511.81, CLOCK_MONOTONIC_RAW 511.77, CLOCK_BOOTTIME 4686.24"
+    },
+    {
+      "what": "14 seconds later, still awake",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "CLOCK_REALTIME 1798323670.53, CLOCK_MONOTONIC 526.19, CLOCK_MONOTONIC_RAW 526.15, CLOCK_BOOTTIME 4700.62\nmore than before: CLOCK_REALTIME 14.38, CLOCK_MONOTONIC 14.38, CLOCK_MONOTONIC_RAW 14.38, CLOCK_BOOTTIME 14.38"
+    },
+    {
+      "what": "after about 110 seconds without any use",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "CLOCK_REALTIME 1798323784.53, CLOCK_MONOTONIC 529.64, CLOCK_MONOTONIC_RAW 529.60, CLOCK_BOOTTIME 4814.63\nmore than before: CLOCK_REALTIME 114.01, CLOCK_MONOTONIC 3.45, CLOCK_MONOTONIC_RAW 3.45, CLOCK_BOOTTIME 114.01\nThe web service's process was the same one all the time."
+    }
+  ]
+}

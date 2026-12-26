@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from ops import verify_platform as vp
+from ops import deploy, verify_platform as vp
 from ops.deploy import SERVED, service_environment, tick_command
 
 
@@ -19,7 +19,7 @@ def dry_steps(check):
 
 
 def test_every_check_has_a_plan_and_none_keeps_the_sprite_awake():
-    assert list(vp.CHECKS) == list(vp.TITLES) == [f"V{n}" for n in range(1, 10)]
+    assert list(vp.CHECKS) == list(vp.TITLES) == [f"V{n}" for n in range(1, 11)]
     for check in vp.CHECKS:
         commands = [s.command for s in dry_steps(check)]
         assert commands and not any("no-auto-idle" in c or "keep-awake" in c for c in commands)
@@ -96,3 +96,10 @@ def test_the_deployed_files_are_enough_and_hold_no_expected_answers(tmp_path):
     code = "import app.main, app.manage, ops.prepare_synthetic"
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
+
+
+def test_a_forgotten_anchor_connection_stops_the_deployment():
+    with pytest.raises(SystemExit, match="ICM_CONNECTION_PINECONE"):
+        deploy.check_connections({}, without_anchor=False)
+    deploy.check_connections({}, without_anchor=True)
+    deploy.check_connections({"ICM_CONNECTION_PINECONE": "example-a"}, without_anchor=False)

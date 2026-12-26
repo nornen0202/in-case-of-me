@@ -15,6 +15,7 @@ email addresses, ids and the organization's name are blanked out.
 | V7 | Model connector | works | The gateway reaches OpenRouter. Of three free models, the first answered 429, the second did not take the parameters, the third was used for M2. |
 | V8 | Spend limit, sleeping when idle, and reading the usage | works | Limit $0.80. The Sprite was suspended about half a minute after the last use. |
 | V9 | The end of the ledger kept in Pinecone: times, and what a tick costs with it | works | Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway sometimes needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits. |
+| V10 | Reading from inside how long the Sprite has slept | works | While the Sprite sleeps, CLOCK_MONOTONIC stands still and CLOCK_BOOTTIME goes on. Their difference is the time asleep since the Sprite last started. No permanent process is needed. |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
 
@@ -249,6 +250,13 @@ sprite-env checkpoint list / get   no field for a restore, no count, no time of 
 environment variables, sprite.internal, service list   no difference
 ```
 
+**old checkpoints deleted on 2026-12-26, because they hold code from before the anchor**
+
+```text
+$ fly sprites checkpoint delete v1 -s icm-main -o ORG (and v2, v3, v4)
+Only v5 is left: after deployment f4877f9, with the anchor. From now on only the newest checkpoint and the one before it are kept.
+```
+
 ## V6. Connectors: Box, Pinecone, Deepgram
 
 Run at 2026-12-26T13:37:54+00:00.
@@ -473,4 +481,32 @@ $ fly sprites checkpoint restore v4 -s icm-main --yes -o ORG
           Its family link: 404, no page. The visit wrote AnchorHold and closed it.
 22:00:02  next scheduled tick, real-clock household: row 4 AnchorHold, reason "anchor mismatch", epoch 2.
           Afterwards ledger and anchor both end at row 5 with the same hash.
+```
+
+## V10. Reading from inside how long the Sprite has slept
+
+Run at 2026-12-26T22:20:56+00:00.
+
+**the clocks, awake**
+
+```text
+$ fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)
+CLOCK_REALTIME 1798323656.15, CLOCK_MONOTONIC 511.81, CLOCK_MONOTONIC_RAW 511.77, CLOCK_BOOTTIME 4686.24
+```
+
+**14 seconds later, still awake**
+
+```text
+$ fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)
+CLOCK_REALTIME 1798323670.53, CLOCK_MONOTONIC 526.19, CLOCK_MONOTONIC_RAW 526.15, CLOCK_BOOTTIME 4700.62
+more than before: CLOCK_REALTIME 14.38, CLOCK_MONOTONIC 14.38, CLOCK_MONOTONIC_RAW 14.38, CLOCK_BOOTTIME 14.38
+```
+
+**after about 110 seconds without any use**
+
+```text
+$ fly sprites exec -s icm-main -o ORG -- sh -c 'python3 ...' (prints time.clock_gettime of four clocks)
+CLOCK_REALTIME 1798323784.53, CLOCK_MONOTONIC 529.64, CLOCK_MONOTONIC_RAW 529.60, CLOCK_BOOTTIME 4814.63
+more than before: CLOCK_REALTIME 114.01, CLOCK_MONOTONIC 3.45, CLOCK_MONOTONIC_RAW 3.45, CLOCK_BOOTTIME 114.01
+The web service's process was the same one all the time.
 ```

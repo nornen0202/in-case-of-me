@@ -8,6 +8,7 @@ Fly.io connectors in use: Pinecone, for that record and for search, and OpenRout
 
 Built during Fly.io Hack-mas 2026 (December 26, 2026 to January 1, 2027). Work in progress.
 
+- `/demo` is the try-it page with a made-up family, and `/proof` shows what the agent wrote down about itself.
 - How it works and why: [docs/DESIGN.md](docs/DESIGN.md)
 - Measurement protocol and results: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - What we checked on the platform: [docs/platform-verification.md](docs/platform-verification.md)
@@ -53,9 +54,9 @@ A database in another storage format is refused and left as it is.
 ## Deploy to a Sprite
 
 ```sh
-export ICM_CONNECTION_PINECONE=... ICM_CONNECTION_OPENROUTER=...    # optional: ids of the connections
+export ICM_CONNECTION_PINECONE=... ICM_CONNECTION_OPENROUTER=...    # ids of the connections
 python -m ops.deploy --org ORG --fresh-synthetic    # once, for a new installation
 python -m ops.deploy --org ORG                      # later versions; the data stays
 ```
 
-This also sets the hourly schedule. Without the connections there is no anchor and no daily recheck. Only committed files that the service needs are copied. The Sprite must have a spend limit first. `--public` opens its address to everyone.
+This also sets the hourly schedule. It stops if the Pinecone connection is not set, because without it there is no anchor. `--without-anchor` goes on anyway. Without the OpenRouter connection there is no daily recheck. Only committed files that the service needs are copied. The Sprite must have a spend limit first. `--public` opens its address to everyone.

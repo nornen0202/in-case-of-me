@@ -63,6 +63,8 @@ Only what was recorded since the last hold counts for all three. A hold happens 
 - Fly usage is read before and after at least 48 hours of normal operation with one scheduled wake per hour.
 - Reported: measured dollars, and the yearly figure projected for one scheduled wake per hour, with the assumptions written out.
 
+The plan for the event is narrower, and was written down before anything was read for it (Changes, 2026-12-27, M4a and M4b).
+
 ## M5. Interrupted hand-over (only if built)
 
 - The release procedure is killed at a random point 200 times in simulation and at least 10 times as a real process kill on the Sprite.
@@ -202,3 +204,19 @@ Run on commit `30d29d0`. 1,000 schedules, 2,741 restores. Raw results: `eval/res
 - **The known limit is real.** 145 restores were beyond reach: the owner's return left no trace outside. One of them led to a release. The simulation makes this far more likely than it should be in practice, with a restore in 10% of the weeks and one more placed right before every return of an owner.
 - **The price.** 76 holds had no restore behind them. A reply was lost after the write, so the anchor was ahead of the ledger, and everything started again.
 - M1 was repeated on the same commit, with the anchor code in place but M1's settings: 0 unsafe, 0 missed, 0 duplicate, 269 released, the same as before.
+
+### 2026-12-27, M4a and M4b: what the running cost is, written before the reading
+
+M4 asks for at least 48 hours of normal operation. There will not be 48 hours without a deployment before the event ends, so it is split in two.
+
+**M4a, the whole event.** The Sprite's usage for the month, before credits, as Fly.io shows it, read right before the submission. It includes everything: development, tests, deployments, restores, the platform checks and visitors. It is not the cost of running the agent, and is not projected to a month or a year.
+
+**M4b, quiet operation.** A stretch of at least 24 hours without a deployment, a command inside the Sprite, or any visit of our own.
+
+- The usage is read at the start and at the end with `flyctl`, from outside the Sprite. The difference is projected to 30 days.
+- The start and the end are written down when they happen. If one of us touches the Sprite in between, the stretch ends there. It counts only if it lasted 24 hours by then.
+- Visits by others cannot be prevented, so the result is reported as "with visitors".
+- If the difference is smaller than the smallest amount that Fly.io shows, the result is given as a limit, for example "less than $0.01 a day", and the projection is a limit too.
+- The number of scheduled wake-ups in the stretch is taken from the agent's own record and reported with it.
+
+The reading from Fly.io is the result. The time asleep that the app shows is not used for it.
