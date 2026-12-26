@@ -1,0 +1,38 @@
+{
+  "check": "V2",
+  "ran_at": "2026-12-26T13:37:35+00:00",
+  "stopped": null,
+  "verdict": "not run",
+  "note": "",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "system and Python",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc 'cat /etc/os-release | head -3; nproc; free -m | head -2; python3 --version; which -a python3 uv pip pip3'",
+      "exit_code": 0,
+      "seconds": 12.28,
+      "output": "PRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"26.04\"\n8\n               total        used        free      shared  buff/cache   available\nMem:            7963         238        7830           3          66        7724\nPython 3.14.8\n/usr/local/share/mise/shims/python3\n/usr/local/share/mise/installs/python/3.14/bin/python3\n/usr/bin/python3\n/bin/python3\n/usr/local/bin/uv\n/usr/local/share/mise/shims/pip\n/usr/local/share/mise/installs/python/3.14/bin/pip\n/usr/local/share/mise/shims/pip3\n/usr/local/share/mise/installs/python/3.14/bin/pip3"
+    },
+    {
+      "what": "tools that come with it",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc 'for t in git curl jq sqlite3 ffmpeg node gcc sprite-env; do command -v $t || echo \"no $t\"; done'",
+      "exit_code": 0,
+      "seconds": 3.31,
+      "output": "/usr/bin/git\n/usr/bin/curl\n/usr/bin/jq\n/usr/bin/sqlite3\nno ffmpeg\n/usr/local/share/mise/shims/node\n/usr/bin/gcc\n/.sprite/bin/sprite-env"
+    },
+    {
+      "what": "virtual environment and packages",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc 'cd /tmp && python3 -m venv probe && time probe/bin/pip install -q fastapi uvicorn && probe/bin/python -c '\"'\"'import fastapi, sqlite3; print(fastapi.__version__, sqlite3.sqlite_version)'\"'\"'; rm -rf /tmp/probe'",
+      "exit_code": 0,
+      "seconds": 6.43,
+      "output": "sh: 1: time: not found"
+    },
+    {
+      "what": "the clock",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc 'date -u +%FT%TZ'",
+      "exit_code": 0,
+      "seconds": 2.21,
+      "output": "2026-12-26T13:37:35Z"
+    }
+  ]
+}

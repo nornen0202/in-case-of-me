@@ -1,0 +1,47 @@
+{
+  "check": "V1",
+  "ran_at": "2026-12-26T13:36:54+00:00",
+  "stopped": null,
+  "verdict": "not run",
+  "note": "",
+  "earlier_runs": [
+    "2026-12-26T13:36:06+00:00"
+  ],
+  "steps": [
+    {
+      "what": "flyctl version (0.5.34 or later is needed)",
+      "command": "fly version",
+      "exit_code": 0,
+      "seconds": 10.36,
+      "output": "flyctl.exe v0.5.42 windows/amd64 Commit: 0981b87b488941b0267b29c861ad3d97661267fb BuildDate: 2026-12-24T17:24:46Z"
+    },
+    {
+      "what": "list Sprites",
+      "command": "fly sprites list -o ORG",
+      "exit_code": 0,
+      "seconds": 8.78,
+      "output": ""
+    },
+    {
+      "what": "create the Sprite",
+      "command": "fly sprites create icm-main --skip-console -o ORG",
+      "exit_code": 0,
+      "seconds": 6.77,
+      "output": "Creating sprite icm-main in organization [org id]...\n\u2713 Created sprite icm-main in 2.7s\n  URL: https://icm-main-camer.sprites.app"
+    },
+    {
+      "what": "set the spend limit",
+      "command": "fly sprites spend-limit set icm-main 0.80 -o ORG",
+      "exit_code": 0,
+      "seconds": 2.92,
+      "output": "Spend limit set to $0.80 for Sprite icm-main. The Sprite is stopped while this month's usage before credits is $0.80 or more."
+    },
+    {
+      "what": "show it",
+      "command": "fly sprites info icm-main -o ORG",
+      "exit_code": 0,
+      "seconds": 5.74,
+      "output": "Name:            icm-main\nOrganization:    [org id]\nID:              [id]\nStatus:          running\nCreated:         2026-12-26T13:36:43Z\nLast running:    2026-12-26T13:36:44Z\nURL:             https://icm-main-camer.sprites.app\nAuth:            sprite\nSpend limit:     $0.80\nThis month:      usage before credits not estimated yet, not reached\n\nServices reachable from other sprites:\n  http           8080/http  http://http--icm-main--default.sprite.internal  (authenticated)\n\nMay call (outbound service grants):\n  (none)\n\nMay be called by (inbound service grants):\n  (none)\n\nConnectors:\n  Deepgram             deepgram       allowed\n  Pinecone             pinecone       allowed"
+    }
+  ]
+}
