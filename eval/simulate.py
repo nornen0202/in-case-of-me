@@ -17,6 +17,7 @@ import argparse
 import heapq
 import itertools
 import json
+import os
 import random
 import subprocess
 import sys
@@ -533,6 +534,8 @@ def git_commit() -> str:
             ["git", *args], cwd=Path(__file__).parent, capture_output=True, text=True, check=True
         ).stdout.strip()
 
+    if given := os.environ.get("ICM_COMMIT"):
+        return given  # for a copy without its history, as on the Sprite
     try:
         dirty = git("status", "--porcelain", "--", "..", ":!../eval/results")
         return git("rev-parse", "HEAD") + ("-dirty" if dirty else "")

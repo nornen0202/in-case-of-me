@@ -71,6 +71,7 @@ class FreeModel:
         self.calls = 0
         self.answered_by: set[str] = set()  # what the replies say, which can differ from what was asked
         self._pause, self._sleep = pause, sleep
+        self._limited = False
 
     def ask(self, question: str, chunks: list[Chunk]) -> dict[str, Any]:
         passages = "\n\n".join(f"[Passage {n}: {c.title}, {c.section}]\n{c.text}" for n, c in enumerate(chunks, 1))
@@ -89,6 +90,8 @@ class FreeModel:
 
     def _call(self, body: dict):
         for last in (False, True):  # one more try at most
+            if self._limited:
+                raise ModelLimit("stopped after a 429")
             if self.calls >= self.max_calls:
                 raise ModelLimit(f"the budget of {self.max_calls} calls is used up")
             if self.calls:
@@ -98,6 +101,7 @@ class FreeModel:
                 return self.gateway.request("POST", "openrouter", PATH, json=body)
             except GatewayError as error:
                 if error.status == 429:
+                    self._limited = True
                     raise ModelLimit("HTTP 429") from None
                 if last or (error.status is not None and error.status < 500):
                     raise
@@ -107,6 +111,7 @@ class FreeModel:
         try:
             reply = response.json()
             if (reply.get("error") or {}).get("code") == 429:
+                self._limited = True
                 raise ModelLimit("429 inside the reply")
             self.answered_by.add(str(reply.get("model")))
             said = json.loads(reply["choices"][0]["message"]["content"])

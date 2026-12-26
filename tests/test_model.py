@@ -113,3 +113,11 @@ def test_the_budget_is_never_exceeded():
     with pytest.raises(ModelLimit):
         asking.ask(QUESTION)
     assert len(gateway.calls) == 1
+
+
+@pytest.mark.parametrize("limit", [GatewayError("openrouter", "HTTP 429", 429), httpx.Response(200, json={"error": {"code": 429}})])
+def test_the_first_429_ends_all_calls(limit):
+    asking, gateway, _ = answerer(limit, GOOD, GOOD)
+    for _ in range(3):
+        assert asking.ask(QUESTION) is Without.answer
+    assert len(gateway.calls) == 1
