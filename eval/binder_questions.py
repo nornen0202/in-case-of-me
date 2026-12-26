@@ -122,9 +122,11 @@ def main() -> int:
     parser.add_argument("--choose", action="store_true", help="find the threshold (tuning set only)")
     parser.add_argument("--min-score", type=float, default=None, help="default: the chosen one")
     parser.add_argument("--model", help="method D: a model id ending in :free; --method is its fallback")
-    parser.add_argument("--max-calls", type=int, default=24)
+    parser.add_argument("--max-calls", type=int, help="default: two for each question")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+    if CHOSEN and not (args.method or args.model or args.choose or args.search == "words"):
+        args.model = CHOSEN.with_model  # everything as frozen
     if args.choose and args.set != "tune":
         parser.error("the threshold is chosen on the tuning set only")
 
@@ -156,9 +158,10 @@ def main() -> int:
         gateway = HttpGateway(GatewaySettings.from_env(), timeout=90)
         passages = pinecone("passages", gateway, chunks, 0.0)
         seen = Found(passages.name, {q["question"]: passages.search(q["question"], TOP_K) for q in questions}, 0.0)
-        model = FreeModel(gateway, args.model, max_calls=args.max_calls)
+        model = FreeModel(gateway, args.model, max_calls=args.max_calls or 2 * len(questions))
         fallback = extractor(method, found, chunks, ["Evelyn"], picking)
-        asking = ModelAnswerer(seen, model, fallback, give_up_at=3)
+        # The rule for dropping the model belongs to the comparison. The test set runs to its end.
+        asking = ModelAnswerer(seen, model, fallback, give_up_at=3 if args.set == "tune" else None)
         rows = score(questions, asking, seen)
         for row, question in zip(rows, questions):
             row["call_failed"] = asking.call_failed.get(question["question"])
@@ -171,7 +174,7 @@ def main() -> int:
     else:
         rows = run(questions, chunks, found, picking, method)
     result = {
-        "measurement": "M2 binder questions, extractive answers",
+        "measurement": "M2 binder questions",
         "set": args.set if args.set in SETS else "test",
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": git_commit(),

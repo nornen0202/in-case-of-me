@@ -23,6 +23,7 @@ from app.settings import Settings
 from app.inbox import letters
 from binder.desk import Desk, gateway_from_env
 from binder.documents import split
+from binder.extract import plain
 from binder.sources import LocalFolder
 from core.clock import Clock, SystemClock
 from core.engine import Engine, TokenInfo
@@ -85,6 +86,7 @@ def create_app(
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
     pages.env.filters["moment"] = lambda t: f"{t:%a, %b} {t.day}, {t.year}, {t:%H:%M}"
+    pages.env.filters["plain"] = plain
     pages.env.globals.update(phase_text=PHASE_TEXT, new_request_id=lambda: token_urlsafe(12))
 
     @app.middleware("http")

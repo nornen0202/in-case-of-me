@@ -12,10 +12,12 @@ from binder.desk import Desk
 from binder.documents import split
 from binder.extract import Extractor, LineExtractor, line_chunks, plain, split_lines
 from binder.methods import Chosen, pinecone
+from binder.model import FreeModel
 from binder.search import RERANKER, Hit, PineconeSearch, WordSearch
 from binder.sources import BoxFolder, LocalFolder
 from demo.questions import QUESTIONS
 from gateway.client import FakeGateway, GatewayError, GatewaySettings, HttpGateway
+from test_model import Pretend as PretendModel
 
 ROOT = Path(__file__).parent.parent
 CHUNKS = [c for d in LocalFolder(ROOT / "demo" / "binder").documents() for c in split(d)]
@@ -266,6 +268,45 @@ def test_the_desk_falls_back_and_tries_the_connector_again_next_time(filled, tmp
     first, second = desk.ask("will"), desk.ask("will")
     assert (first.searched_with, second.searched_with) == ("word match", "Pinecone")
     assert first.answer.verdict is Verdict.ANSWERED
+
+
+class BothServices:
+    """Pinecone as above, and a model that gives the prepared replies."""
+
+    def __init__(self, pinecone, *replies):
+        self.pinecone, self.model = pinecone.gateway(), PretendModel(*replies)
+
+    def request(self, method, provider, path, **options):
+        return (self.model if provider == "openrouter" else self.pinecone).request(method, provider, path, **options)
+
+
+FREE_ONE = "example/model:free"
+SAYS = {"answerable": True, "quote": "The **original signed will** is in the vault at Alden & Frost", "answer": "At the lawyer's."}
+
+
+def test_a_model_answers_beforehand_and_never_when_a_visitor_asks(filled, tmp_path):
+    both = BothServices(filled, SAYS, {"answerable": False, "quote": "", "answer": ""}, SAYS | {"quote": "Made up."})
+    questions = {id: QUESTIONS[id] for id in ("will", "passcode", "keys")}
+    chosen, saved = Chosen("lines", 0.3, with_model=FREE_ONE), tmp_path / "answers.json"
+    new_desk = lambda gateway: Desk(questions, CHUNKS, ["Evelyn"], gateway=gateway, chosen=chosen, saved=saved)
+    done = new_desk(both).prepare(FreeModel(both, FREE_ONE, max_calls=3, sleep=lambda _: None))
+    assert done["will"] == "answered" and done["passcode"] == "refused" and "quote" in done["keys"]
+    for gateway in (both, None):  # prepared answers do not need any connection
+        desk = new_desk(gateway)
+        reply = desk.ask("will")
+        assert (reply.answer.text, reply.written_by) == ("At the lawyer's.", FREE_ONE)
+        assert reply.answer.citations[0].document == "09-will-and-legal-papers.md"
+        assert desk.ask("passcode").answer.verdict is Verdict.REFUSED
+        assert desk.ask("keys").written_by is None and desk.ask("keys").answer.verdict is Verdict.ANSWERED
+    assert len(both.model.calls) == 3
+    assert "keys" not in new_desk(None)._known and len(new_desk(None)._known) == 2
+
+
+def test_only_the_chosen_model_prepares_answers(filled):
+    both = BothServices(filled)
+    desk = Desk(QUESTIONS, CHUNKS, gateway=both, chosen=Chosen("lines", 0.3, with_model=FREE_ONE))
+    with pytest.raises(ValueError):
+        desk.prepare(FreeModel(both, "another/model:free", max_calls=3))
 
 
 # --- Sources ---

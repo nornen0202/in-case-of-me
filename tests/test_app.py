@@ -10,12 +10,16 @@ from fastapi.testclient import TestClient
 from app import manage
 from app.main import create_app
 from app.settings import Settings
+from binder.documents import split
+from binder.methods import CHOSEN, version
+from binder.sources import LocalFolder
 from core.clock import SimulatedClock
 from core.engine import Engine
 from core.machine import ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
+from demo.questions import QUESTIONS
 from demo.sessions import DemoSessions
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
@@ -319,6 +323,23 @@ def test_preset_questions_are_answered_with_a_quote_or_refused(real_binder):
     assert 'data-verdict="refused"' in refused and "I could not find that in the binder." in refused
     for words in ("Where is the will?", "dev-03", ""):
         assert client.get("/demo/binder", params={"question": words}).status_code == 404
+
+
+def test_an_answer_written_by_a_model_says_so_and_shows_its_quote(tmp_path):
+    chunks = [c for d in LocalFolder(EXAMPLE.parent.parent / "demo" / "binder").documents() for c in split(d)]
+    chunk = next(c for c in chunks if "original signed will" in c.text)
+    citation = {"chunk_id": chunk.id, "document": chunk.document, "title": chunk.title, "quote": "The **original signed will** is in the vault"}
+    kept = {QUESTIONS["will"]: {"text": "Ask the <lawyer>.", "citations": [citation], "verdict": "answered"},
+            QUESTIONS["fund"]: {"text": "", "citations": [], "verdict": "refused"}}
+    (tmp_path / "answers.json").write_text(json.dumps({"version": version(CHOSEN, chunks), "answers": kept}))
+    client = Home(tmp_path).client
+    open_binder(client)
+    page = client.get("/demo/binder", params={"question": "will"}).text
+    assert "Ask the &lt;lawyer&gt;." in page and "The original signed will is in the vault" in page
+    assert CHOSEN.with_model in page and "found word for word" in page and "Extractive" not in page
+    page = client.get("/demo/binder", params={"question": "fund"}).text
+    assert 'data-verdict="refused"' in page and CHOSEN.with_model in page and "word for word" not in page
+    assert "not written by a model" in client.get("/demo/binder", params={"question": "keys"}).text
 
 
 def test_another_visitor_cannot_answer_for_this_family(home):

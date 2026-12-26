@@ -1,0 +1,275 @@
+{
+  "measurement": "M2 binder questions, extractive answers",
+  "set": "tune",
+  "date": "2026-12-26T17:46:21+00:00",
+  "commit": "523140096cfad4f636db8d4424cfd8452b96ae97",
+  "search": "Pinecone",
+  "method": "passages",
+  "top_k": 6,
+  "model": null,
+  "questions_asked": 12,
+  "questions_in_set": 12,
+  "min_score": 0.3922,
+  "picking": {
+    "min_coverage": 0.5,
+    "max_lines": 3,
+    "nearly_as_good": 0.85,
+    "from_heading": 0.85
+  },
+  "counts": {
+    "correct": 3,
+    "wrong": 0,
+    "wrongly_refused": 5,
+    "rightly_refused": 4,
+    "answered_without_an_answer": 0,
+    "thrown_out_by_quote_check": 0
+  },
+  "questions": [
+    {
+      "id": "tune-01",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.2543,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-02",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.4304,
+      "cited": [
+        "03-life-insurance-summary.md",
+        "15-work-benefits.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Group life insurance. Twice my base salary, $184,000 in 2026. The form is called \"GL-4\". Sandra files it for you.\nHealth insurance. The family stays covered until the end of the month in which I die. After that, Brightwell pays the family's premium for six more months. After that, Daniel can continue under COBRA at full cost. In 2026 the full cost is $1,730 a month.\nThe benefit is twice my base salary, which comes to $184,000 in 2026. It ends if I leave the company. Claims go through the Brightwell benefits office, not through an insurer. See \"Work benefits\".",
+      "quotes": [
+        "1. **Group life insurance.** Twice my base salary, $184,000 in 2026. The form is called \"GL-4\". Sandra files it for you.",
+        "3. **Health insurance.** The family stays covered until the end of the month in which I die. After that, Brightwell pays the family's premium for six more months. After that, Daniel can continue under COBRA at full cost. In 2026 the full cost is $1,730 a month.",
+        "The benefit is twice my base salary, which comes to $184,000 in 2026. It ends if I leave the company. Claims go through the Brightwell benefits office, not through an insurer. See \"Work benefits\"."
+      ]
+    },
+    {
+      "id": "tune-03",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.355,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-04",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.3947,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-05",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.3241,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-06",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.276,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-07",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.5575,
+      "cited": [
+        "08-pediatrician.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Next asthma check: February 9, 2027, at 3:30 p.m.",
+      "quotes": [
+        "- Next asthma check: February 9, 2027, at 3:30 p.m."
+      ]
+    },
+    {
+      "id": "tune-08",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.5319,
+      "cited": [
+        "12-biscuit-the-dog.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Town dog license is due every April 1. It costs $12 at the town clerk's office.",
+      "quotes": [
+        "- Town dog license is due every April 1. It costs $12 at the town clerk's office."
+      ]
+    },
+    {
+      "id": "tune-09",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.2972,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-10",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.2805,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-11",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3686,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-12",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3896,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    }
+  ],
+  "thresholds_tried": [
+    {
+      "min_score": 0.0,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.2651,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.2782,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.2888,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3106,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3396,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3618,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3791,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3922,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.4126,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.4812,
+      "correct": 2,
+      "wrong": 0,
+      "wrongly_refused": 6,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.5447,
+      "correct": 1,
+      "wrong": 0,
+      "wrongly_refused": 7,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    }
+  ],
+  "commit_note": "filled in by hand: the copy on the Sprite had no history and reported a local one"
+}

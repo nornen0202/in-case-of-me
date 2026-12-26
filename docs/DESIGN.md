@@ -4,7 +4,7 @@ In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour t
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 
-**Status, December 27, 2026:** the release logic, storage, the inbox, the try-it page and answers made of quotes work locally. Box and a language model are not connected yet. Sections about them describe the plan.
+**Status, December 27, 2026:** the release logic, storage, the inbox, the try-it page and answers with quotes work on the Sprite. Box is not connected yet.
 
 ## The rule that matters most
 
@@ -92,21 +92,23 @@ The owner, the contact and each family member have their own page with their own
 
 ## Keys to outside services
 
-There are none on the Sprite. Box, Pinecone and Deepgram are Fly.io connectors: the app calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header.
+There are none on the Sprite. Pinecone and OpenRouter are Fly.io connectors: the app calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header.
 
 ## Questions to the binder
 
-1. Search finds what is closest to the question. Pinecone turns the text and the question into vectors, so no model runs in the app. If the best score is below a threshold, the answer is "I could not find that in the binder."
-2. Code picks up to three lines and copies them word for word. If the question asks for a price, a phone number or a length of time and no such line is there, it refuses.
-3. Code checks that every quote is really in the passage it names. Only case, spacing and character encoding may differ. If not, the answer is thrown away.
+1. Search finds the passages closest to the question. Pinecone turns the text and the question into vectors, so nothing of that runs in the app.
+2. A free model at OpenRouter reads them and returns whether they answer the question, one quote and a short answer. If it says they do not, the family reads "I could not find that in the binder."
+3. Code looks for the quote in the passages. Only case, spacing and character encoding may differ. The answer is shown only together with that quote and a link to its document.
 
-These are extractive answers: the family reads the owner's own lines, each with a link to its document. A language model can be added between steps 1 and 3 later. It would only propose an answer with quotes, the same check would apply, and the extractive answer would stay as the fallback.
+If the model fails or its quote is not there, a method without a model takes over: search over single lines, Pinecone's reranker, a score threshold, and up to three lines copied word for word. If the question asks for a price, a phone number or a length of time and no such line is there, it refuses. If Pinecone fails too, a plain word search in the app does the same. The page always says which way was used.
+
+PROTOCOL.md, M2, says how this was chosen from four methods. Only the fictional binder goes to the free model, because free endpoints may keep what they are sent. A real household would need another model connection.
 
 The check proves that the quoted words are in the document. It does not prove that they answer the question. PROTOCOL.md, M2, measures how often they do.
 
-Answers are kept in a file under the version of the binder and the settings, so each preset question is searched once and not at every wake-up. The free plan of the hosted reranker allows 500 requests a month.
+On the try-it page the model has answered every preset question before anyone presses it (`ops/prepare_answers.py`). The answers are kept in a file under the version of the binder and the settings, and their quotes are checked again when the file is read. A visitor never causes a model call.
 
-If the connector fails, a plain word search in the app takes over, and the page says which one was used. Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
+Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
 
 ## The try-it page
 

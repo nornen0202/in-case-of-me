@@ -103,3 +103,13 @@ A restore can erase an answer that the owner has given. Two cases were reproduce
 - Missed releases in M1 now cover every valid confirmation, not only owners who stay silent for good.
 - M2: tuning set of 12 added by the lead on 2026-12-27 for choosing retrieval settings and the refusal threshold; test set unchanged (26, run once after the settings are frozen in a commit).
 - M2: method D, a free model behind the same quote check, added as a fourth candidate, before any of the four was run on the tuning set against the real index.
+- M2, tuning result (`eval/results/m2-tune-*.json`), run on the Sprite against the real index. This is how the settings were chosen, not a measure of how good they are; that is the test set's job.
+
+| Method | Threshold | Correct | Wrong | Wrongly refused | Unanswerable refused |
+| --- | --- | --- | --- | --- | --- |
+| A, passages | 0.3922 | 3 of 8 | 0 | 5 | 4 of 4 |
+| B, lines | 0.4218 | 4 of 8 | 1 | 3 | 4 of 4 |
+| C, reranked | 0.1112 | 4 of 8 | 0 | 4 | 4 of 4 |
+| D, model, with C as fallback | none | 8 of 8 | 0 | 0 | 4 of 4 |
+
+  D is chosen. Its model is `nvidia/nemotron-3.5-super-vl:free`: `z-ai/glm-5.3:free` answered 429 twice, and for `google/gemma-4-31b-it:free` no host accepted the parameters we need (404). D needed 12 calls and no fallback. The settings are in `binder/methods.py`.

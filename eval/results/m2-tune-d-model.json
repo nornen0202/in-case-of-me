@@ -1,0 +1,215 @@
+{
+  "measurement": "M2 binder questions, extractive answers",
+  "set": "tune",
+  "date": "2026-12-26T17:53:22+00:00",
+  "commit": "f46804b805c71d255fe7a16414e12548dd1482ba",
+  "search": "Pinecone",
+  "method": "reranked",
+  "top_k": 12,
+  "model": {
+    "asked_for": "nvidia/nemotron-3.5-super-vl:free",
+    "answered_by": [
+      "nvidia/nemotron-3.5-super-vl:free"
+    ],
+    "calls": 12,
+    "fallback": "reranked",
+    "fallbacks_after_failed_calls": 0,
+    "fallbacks_after_replies_that_could_not_be_used": 0,
+    "failures": []
+  },
+  "questions_asked": 12,
+  "questions_in_set": 12,
+  "min_score": 0.1112,
+  "picking": {
+    "min_coverage": 0.5,
+    "max_lines": 3,
+    "nearly_as_good": 0.85,
+    "from_heading": 0.85
+  },
+  "counts": {
+    "correct": 8,
+    "wrong": 0,
+    "wrongly_refused": 0,
+    "rightly_refused": 4,
+    "answered_without_an_answer": 0,
+    "thrown_out_by_quote_check": 0
+  },
+  "questions": [
+    {
+      "id": "tune-01",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.2543,
+      "cited": [
+        "09-will-and-legal-papers.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Our lawyer is Marguerite Frost, and her phone number is 802-555-0164.",
+      "quotes": [
+        "Our attorney is Marguerite Frost, 802-555-0164."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-02",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.4304,
+      "cited": [
+        "03-life-insurance-summary.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "It pays twice her base salary, which comes to $184,000 in 2026.",
+      "quotes": [
+        "The benefit is twice my base salary, which comes to $184,000 in 2026."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-03",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.355,
+      "cited": [
+        "04-auto-insurance.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Call roadside assistance at 800-555-0159.",
+      "quotes": [
+        "- Roadside assistance: 800-555-0159"
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-04",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.3947,
+      "cited": [
+        "05-homeowners-insurance.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "The deductible is $2,500 for wind and hail claims.",
+      "quotes": [
+        "**Deductible:** $1,000 for every claim, except wind and hail, which is $2,500."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-05",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.3241,
+      "cited": [
+        "06-bank-accounts.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Ask for Anita Cole at the Main Street branch of Fernhill Savings Bank.",
+      "quotes": [
+        "**Branch contact at Fernhill Savings Bank:** Anita Cole, 802-555-0109, Main Street branch."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-06",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.276,
+      "cited": [
+        "07-utilities-and-house.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Trash goes out on Monday night for Tuesday pickup.",
+      "quotes": [
+        "Trash goes out on Monday night for Tuesday pickup."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-07",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.5575,
+      "cited": [
+        "08-pediatrician.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Theo's next asthma check is February 9, 2027, at 3:30 p.m.",
+      "quotes": [
+        "- Next asthma check: February 9, 2027, at 3:30 p.m."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-08",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.5319,
+      "cited": [
+        "12-biscuit-the-dog.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "The town dog license is due every April 1. It costs $12 at the town clerk's office.",
+      "quotes": [
+        "- Town dog license is due every April 1. It costs $12 at the town clerk's office."
+      ],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-09",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.2972,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-10",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.2805,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-11",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3686,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "call_failed": null,
+      "not_usable": null
+    },
+    {
+      "id": "tune-12",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3896,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": [],
+      "call_failed": null,
+      "not_usable": null
+    }
+  ]
+}

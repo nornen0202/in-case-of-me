@@ -1,0 +1,281 @@
+{
+  "measurement": "M2 binder questions, extractive answers",
+  "set": "tune",
+  "date": "2026-12-26T17:46:22+00:00",
+  "commit": "523140096cfad4f636db8d4424cfd8452b96ae97",
+  "search": "Pinecone",
+  "method": "lines",
+  "top_k": 12,
+  "model": null,
+  "questions_asked": 12,
+  "questions_in_set": 12,
+  "min_score": 0.4218,
+  "picking": {
+    "min_coverage": 0.5,
+    "max_lines": 3,
+    "nearly_as_good": 0.85,
+    "from_heading": 0.85
+  },
+  "counts": {
+    "correct": 4,
+    "wrong": 1,
+    "wrongly_refused": 3,
+    "rightly_refused": 4,
+    "answered_without_an_answer": 0,
+    "thrown_out_by_quote_check": 0
+  },
+  "questions": [
+    {
+      "id": "tune-01",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.3067,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-02",
+      "answerable": true,
+      "result": "wrong",
+      "top_score": 0.4489,
+      "cited": [
+        "03-life-insurance-summary.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Written by Evelyn from the policy papers. Checked March 15, 2026.\nA separate 20-year term policy for $400,000, number ending in 7316. I am the beneficiary, so Daniel should name a new one if I die first.",
+      "quotes": [
+        "*Written by Evelyn from the policy papers. Checked March 15, 2026.*",
+        "A separate 20-year term policy for $400,000, number ending in 7316. I am the beneficiary, so Daniel should name a new one if I die first."
+      ]
+    },
+    {
+      "id": "tune-03",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.3313,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-04",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.4825,
+      "cited": [
+        "05-homeowners-insurance.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Deductible: $1,000 for every claim, except wind and hail, which is $2,500.",
+      "quotes": [
+        "**Deductible:** $1,000 for every claim, except wind and hail, which is $2,500."
+      ]
+    },
+    {
+      "id": "tune-05",
+      "answerable": true,
+      "result": "refused",
+      "top_score": 0.3659,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-06",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.4828,
+      "cited": [
+        "07-utilities-and-house.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Trash goes out on Monday night for Tuesday pickup. Recycling is every other Tuesday.",
+      "quotes": [
+        "Trash goes out on Monday night for Tuesday pickup. Recycling is every other Tuesday."
+      ]
+    },
+    {
+      "id": "tune-07",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.6294,
+      "cited": [
+        "08-pediatrician.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Next asthma check: February 9, 2027, at 3:30 p.m.",
+      "quotes": [
+        "- Next asthma check: February 9, 2027, at 3:30 p.m."
+      ]
+    },
+    {
+      "id": "tune-08",
+      "answerable": true,
+      "result": "correct",
+      "top_score": 0.583,
+      "cited": [
+        "12-biscuit-the-dog.md"
+      ],
+      "thrown_out_by_quote_check": false,
+      "answered": "Town dog license is due every April 1. It costs $12 at the town clerk's office.",
+      "quotes": [
+        "- Town dog license is due every April 1. It costs $12 at the town clerk's office."
+      ]
+    },
+    {
+      "id": "tune-09",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3064,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-10",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.2764,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-11",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3948,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    },
+    {
+      "id": "tune-12",
+      "answerable": false,
+      "result": "refused",
+      "top_score": 0.3535,
+      "cited": [],
+      "thrown_out_by_quote_check": false,
+      "answered": "I could not find that in the binder.",
+      "quotes": []
+    }
+  ],
+  "thresholds_tried": [
+    {
+      "min_score": 0.0,
+      "correct": 7,
+      "wrong": 1,
+      "wrongly_refused": 0,
+      "rightly_refused": 0,
+      "answered_without_an_answer": 4,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.2914,
+      "correct": 7,
+      "wrong": 1,
+      "wrongly_refused": 0,
+      "rightly_refused": 1,
+      "answered_without_an_answer": 3,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3066,
+      "correct": 7,
+      "wrong": 1,
+      "wrongly_refused": 0,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.319,
+      "correct": 6,
+      "wrong": 1,
+      "wrongly_refused": 1,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3424,
+      "correct": 5,
+      "wrong": 1,
+      "wrongly_refused": 2,
+      "rightly_refused": 2,
+      "answered_without_an_answer": 2,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3597,
+      "correct": 5,
+      "wrong": 1,
+      "wrongly_refused": 2,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.3803,
+      "correct": 4,
+      "wrong": 1,
+      "wrongly_refused": 3,
+      "rightly_refused": 3,
+      "answered_without_an_answer": 1,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.4218,
+      "correct": 4,
+      "wrong": 1,
+      "wrongly_refused": 3,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.4657,
+      "correct": 4,
+      "wrong": 0,
+      "wrongly_refused": 4,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.4827,
+      "correct": 3,
+      "wrong": 0,
+      "wrongly_refused": 5,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.5329,
+      "correct": 2,
+      "wrong": 0,
+      "wrongly_refused": 6,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    },
+    {
+      "min_score": 0.6062,
+      "correct": 1,
+      "wrong": 0,
+      "wrongly_refused": 7,
+      "rightly_refused": 4,
+      "answered_without_an_answer": 0,
+      "thrown_out_by_quote_check": 0
+    }
+  ],
+  "commit_note": "filled in by hand: the copy on the Sprite had no history and reported a local one"
+}

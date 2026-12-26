@@ -13,7 +13,14 @@
   {% if reply %}
   <div class="status" id="answer" role="status" data-verdict="{{ reply.answer.verdict.value }}">
     <h3>{{ reply.question }}</h3>
-    {% if reply.answer.citations %}
+    {% if reply.answer.citations and reply.written_by %}
+      <p>{{ reply.answer.text }}</p>
+      {% for source in reply.answer.citations %}
+      <blockquote>{{ source.quote | plain }}
+        <footer class="meta">From <a href="/demo/binder?document={{ source.document }}">{{ source.title }}</a></footer>
+      </blockquote>
+      {% endfor %}
+    {% elif reply.answer.citations %}
       {% for line in reply.answer.text.split("\n") %}
       {% set source = reply.answer.citations[loop.index0] %}
       <blockquote>{{ line }}
@@ -23,7 +30,11 @@
     {% else %}
     <p>{{ reply.answer.text }}</p>
     {% endif %}
+    {% if reply.written_by %}
+    <p class="note">A language model ({{ reply.written_by }}) read the passages that the search found and answered this beforehand.{% if reply.answer.citations %} The quote was then found word for word in the document by plain code.{% endif %} Searched with {{ reply.searched_with }}.</p>
+    {% else %}
     <p class="note">Extractive answer: these lines are copied from the documents, not written by a model. Searched with {{ reply.searched_with }}.</p>
+    {% endif %}
   </div>
   {% endif %}
 </section>
