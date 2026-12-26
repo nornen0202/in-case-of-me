@@ -294,7 +294,7 @@ def v9(run: Runner) -> None:
         raise StopCheck("set ICM_CONNECTION_PINECONE")
     run.inside("10 writes and reads, and 10 ticks with and without it",
                f"cd /home/sprite/icm && ICM_CONNECTION_PINECONE={connection or 'ID'} PYTHONPATH=."
-               " /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; rm -rf /tmp/probe_anchor.py")
+               " /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; sudo rm -f /tmp/probe_anchor.py")
 
 
 CHECKS: dict[str, Callable[[Runner], None]] = {

@@ -1,0 +1,33 @@
+{
+  "check": "V9",
+  "ran_at": "2026-12-26T19:38:35+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits.",
+  "earlier_runs": [
+    "2026-12-26T19:37:32+00:00"
+  ],
+  "steps": [
+    {
+      "what": "copy the probe",
+      "command": "fly sprites file push -s icm-main 'ops\\probe_anchor.py' /tmp/probe_anchor.py -o ORG",
+      "exit_code": 0,
+      "seconds": 5.08,
+      "output": "/tmp/probe_anchor.py"
+    },
+    {
+      "what": "10 writes and reads, and 10 ticks with and without it",
+      "command": "fly sprites exec -s icm-main -o ORG -- sh -lc 'cd /home/sprite/icm && ICM_CONNECTION_PINECONE=[connection id] PYTHONPATH=. /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; sudo rm -f /tmp/probe_anchor.py'",
+      "exit_code": 0,
+      "seconds": 40.68,
+      "output": "write: median 0.158 s, longest 0.273 s, 10 times\nread: median 0.027 s, longest 0.069 s, 265 times\nuntil a read shows the written value: median 0.267 s, longest 0.693 s, 10 times\nolder value after the new one was seen: 0 of 265 reads\nwinters: ACTIVE, 0 action(s), 0 still waiting, anchor same\ntick with the anchor, the command itself: median 0.059 s, longest 0.062 s, 10 times\ntick with the anchor, with starting Python: median 0.239 s, longest 0.275 s, 10 times\ntick without the anchor, the command itself: median 0.008 s, longest 0.012 s, 10 times\ntick without the anchor, with starting Python: median 0.201 s, longest 0.248 s, 10 times"
+    },
+    {
+      "what": "first calls after 19 minutes of sleep, from a schedule due at 20:25 UTC",
+      "command": "fly sprites automations create icm-main icm-verify-a --exec ... (three clients at once: Pinecone with a limit of 1.5 s, Pinecone with 40 s, OpenRouter's key status; no model call)",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "start 20:25:01\nOpenRouter: 200 after 0.16 s, then 0.05 s and 0.06 s\nPinecone, limit 1.5 s: 8 timeouts in a row, the first 200 at 15.3 s, then 0.07 s\nPinecone, limit 40 s: after 15.05 s 502 {\"error\":\"could not resolve the upstream target\"}, then 200 after 0.04 s\n\nThe scheduled tick at 20:00 (version f078990, after about 20 minutes of sleep) could not read the anchor for the same reason.\nTwo more tries after 20 seconds and one after about a minute of sleep got 200 at once."
+    }
+  ]
+}

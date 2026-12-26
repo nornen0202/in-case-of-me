@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
+from threading import Thread
 from typing import Annotated
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -127,7 +128,13 @@ def create_app(
             raise HTTPException(404)
         return info
 
+    def wake_anchors(info: TokenInfo) -> None:
+        """In the background, so that the connection is awake when a button is pressed."""
+        if anchors:
+            Thread(target=anchors.wake_up, args=(info.household_id,), daemon=True).start()
+
     def household_page(request: Request, template: str, info: TokenInfo, **extra):
+        wake_anchors(info)
         _, state = engine.load(info.household_id)
         profile = engine.profile(info.household_id)
         context = {
@@ -186,6 +193,7 @@ def create_app(
                 if not shown:
                     engine.catch_up(info.household_id)
             if not shown:
+                wake_anchors(info)
                 holder(token, "family")  # 404 if the check has just closed the binder
                 return pages.TemplateResponse(request, "not_now.html", status_code=503, headers={"Retry-After": "60"})
         return household_page(request, "family.html", info)

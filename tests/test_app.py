@@ -1,6 +1,7 @@
 import json
 import re
 import sqlite3
+import threading
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from html import unescape
@@ -397,6 +398,34 @@ def test_the_family_reads_only_while_the_anchor_fits(anchored):
     assert home.client.get(link).status_code == 404
     assert home.state().phase is Phase.ACTIVE
     assert home.engine.catch_up("winters") == "same"
+
+
+def test_a_tick_waits_for_a_connection_that_is_still_waking_up(anchored, monkeypatch, capsys):
+    home, slept = anchored, []
+    works = home.outside.request
+
+    def asleep_at_first(*args, **kwargs):
+        if len(slept) < 40:  # 8 of the 30 seconds, more than the 6 of a call with the database locked
+            raise GatewayError("pinecone", "HTTP 502", 502)
+        return works(*args, **kwargs)
+
+    monkeypatch.setattr(home.outside, "request", asleep_at_first)
+    monkeypatch.setattr(home.outside, "_sleep", slept.append)
+    monkeypatch.setattr(home.outside, "_clock", lambda: sum(slept))
+    home.clock.advance(timedelta(hours=1))
+    manage.tick(home.engine, {"inbox": Inbox(home.engine)})
+    assert len(slept) == 40 and "anchor same" in capsys.readouterr().out
+
+
+def test_opening_a_private_link_wakes_the_connection_and_the_public_pages_do_not(anchored, monkeypatch):
+    woken = threading.Semaphore(0)
+    monkeypatch.setattr(anchored.outside, "wake_up", lambda household: woken.release())
+    for who, letter in ("owner", "o"), ("contact", "c"):
+        assert anchored.client.get(f"/{letter}/{anchored.token(who)}").status_code == 200
+        assert woken.acquire(timeout=5)
+    for path in ("/", "/demo", "/healthz", "/o/a-guess"):
+        anchored.client.get(path)
+    assert not woken.acquire(timeout=0.3)
 
 
 def test_the_first_page_says_what_the_last_wake_up_did(tmp_path):

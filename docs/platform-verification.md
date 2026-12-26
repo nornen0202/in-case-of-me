@@ -14,6 +14,7 @@ email addresses, ids and the organization's name are blanked out.
 | V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone (create, upsert, search) and Deepgram (speak, listen) work. Box is not connected, so it was not called. No path limits are set. |
 | V7 | Model connector | works | The gateway reaches OpenRouter. Of three free models, the first answered 429, the second did not take the parameters, the third was used for M2. |
 | V8 | Spend limit, sleeping when idle, and reading the usage | works | Limit $0.80. The Sprite was suspended about half a minute after the last use. |
+| V9 | The end of the ledger kept in Pinecone: times, and what a tick costs with it | works | Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits. |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
 
@@ -409,4 +410,44 @@ $ (measured by the script)
 ```text
 $ fly sprites usage icm-main --json -o ORG
 {"start":"2026-12-25T18:49:49.932Z","usage":[{"start":"2026-12-25T18:49:49.932Z","end":"2026-12-26T18:49:50.024Z","sprite_ref":"default/icm-main","last_recorded_at":"2026-12-26T18:48:59.412Z","cpu_time_sec":218.11806299999995,"reserved_memory_byte_sec":1909031976960.0,"hot_storage_byte_sec":168284516880.0,"storage_byte_sec":1981276739580.0,"suspend_storage_byte_sec":null,"storage_request_attempts":3817.0,"storage_read_requests":347.0,"storage_write_requests":3417.0,"storage_delete_requests":33.0,"network_ingress_bytes":13674973.0,"network_egress_bytes":637842.0,"storage_ingress_bytes":219108487.0,"storage_egress_bytes":75416152.0}],"end":"2026-12-26T18:49:50.024Z","partial":true,"interval":null}
+```
+
+## V9. The end of the ledger kept in Pinecone: times, and what a tick costs with it
+
+Run at 2026-12-26T19:38:35+00:00.
+Earlier runs: 2026-12-26T19:37:32+00:00.
+
+**copy the probe** (exit 0, 5.08 s)
+
+```text
+$ fly sprites file push -s icm-main 'ops\probe_anchor.py' /tmp/probe_anchor.py -o ORG
+/tmp/probe_anchor.py
+```
+
+**10 writes and reads, and 10 ticks with and without it** (exit 0, 40.68 s)
+
+```text
+$ fly sprites exec -s icm-main -o ORG -- sh -lc 'cd /home/sprite/icm && ICM_CONNECTION_PINECONE=[connection id] PYTHONPATH=. /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; sudo rm -f /tmp/probe_anchor.py'
+write: median 0.158 s, longest 0.273 s, 10 times
+read: median 0.027 s, longest 0.069 s, 265 times
+until a read shows the written value: median 0.267 s, longest 0.693 s, 10 times
+older value after the new one was seen: 0 of 265 reads
+winters: ACTIVE, 0 action(s), 0 still waiting, anchor same
+tick with the anchor, the command itself: median 0.059 s, longest 0.062 s, 10 times
+tick with the anchor, with starting Python: median 0.239 s, longest 0.275 s, 10 times
+tick without the anchor, the command itself: median 0.008 s, longest 0.012 s, 10 times
+tick without the anchor, with starting Python: median 0.201 s, longest 0.248 s, 10 times
+```
+
+**first calls after 19 minutes of sleep, from a schedule due at 20:25 UTC**
+
+```text
+$ fly sprites automations create icm-main icm-verify-a --exec ... (three clients at once: Pinecone with a limit of 1.5 s, Pinecone with 40 s, OpenRouter's key status; no model call)
+start 20:25:01
+OpenRouter: 200 after 0.16 s, then 0.05 s and 0.06 s
+Pinecone, limit 1.5 s: 8 timeouts in a row, the first 200 at 15.3 s, then 0.07 s
+Pinecone, limit 40 s: after 15.05 s 502 {"error":"could not resolve the upstream target"}, then 200 after 0.04 s
+
+The scheduled tick at 20:00 (version f078990, after about 20 minutes of sleep) could not read the anchor for the same reason.
+Two more tries after 20 seconds and one after about a minute of sleep got 200 at once.
 ```

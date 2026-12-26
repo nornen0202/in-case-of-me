@@ -24,6 +24,8 @@ API_VERSION = {"X-Pinecone-Api-Version": "2025-10"}
 # One call. The database's write lock is held meanwhile, and SQLite lets others wait 30 seconds.
 CALL_SECONDS = 1.5
 PATIENCE_SECONDS = 6.0
+# After a long sleep the gateway answered 502 for Pinecone for about 15 seconds (V9).
+WAKE_SECONDS = 30.0
 
 
 class PineconeAnchors:
@@ -34,6 +36,7 @@ class PineconeAnchors:
         """`gateway` has to give up after CALL_SECONDS by itself."""
         self._gateway, self._sleep, self._clock = gateway, sleep, clock
         self._limit = threading.local()
+        self._waking = threading.Lock()
 
     @classmethod
     def from_env(cls) -> PineconeAnchors | None:
@@ -51,6 +54,18 @@ class PineconeAnchors:
             yield
         finally:
             del self._limit.ends
+
+    def wake_up(self, household_id: str) -> None:
+        """Wait until the connection answers, or give up. For moments when no lock is held."""
+        if not self._waking.acquire(blocking=False):
+            return  # someone is already at it
+        try:
+            with self.within(WAKE_SECONDS):
+                self.read(household_id)
+        except AnchorUnavailable:
+            pass
+        finally:
+            self._waking.release()
 
     def read(self, household_id: str) -> Anchor | None:
         reply = self._call("GET", "fetch", params={"ids": household_id, "namespace": NAMESPACE})

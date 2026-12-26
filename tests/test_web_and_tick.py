@@ -157,7 +157,10 @@ def test_requests_and_ticks_write_at_the_same_time(installation, anchor_delay):
     lines = iter(ticks.stdout.readline, "")
     assert next(lines).strip() == "ready"
 
-    enough = time.monotonic() + (8 if outside else 3)
+    output = []
+    reader = threading.Thread(target=lambda: output.extend(lines), daemon=True)
+    reader.start()
+    began = time.monotonic()
 
     def press(_):
         form = re.search(r'name="request_id" value="([^"]+)"', client.get(owner).text).group(1)
@@ -166,12 +169,14 @@ def test_requests_and_ticks_write_at_the_same_time(installation, anchor_delay):
 
     presses = []
     with client, ThreadPoolExecutor(2) as pool:
-        while time.monotonic() < enough:
+        # At least 3 seconds, and until enough ticks came in between, however slow this computer is.
+        while (passed := time.monotonic() - began) < 3 or (len(output) < 14 and passed < 60):
             presses += pool.map(press, range(4))
-    output, errors = ticks.communicate(timeout=60)
-    assert ticks.returncode == 0, errors
+    ticks.stdin.close()
+    assert ticks.wait(60) == 0, ticks.stderr.read()
+    reader.join(10)
     assert {code for code, _ in presses} == {303}
-    ticked = [float(line) for line in output.splitlines() if re.fullmatch(r"[\d.]+", line)]
+    ticked = [float(line) for line in output if re.fullmatch(r"[\d.]+\n", line)]
     pressed = sorted(at for _, at in presses)
     assert len(presses) >= 8
     # Both sides kept writing during the same seconds, or this test shows nothing.

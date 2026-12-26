@@ -44,6 +44,8 @@ def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep, record: Recor
     """Advance every household and deliver what is waiting. Returns how many messages remain."""
     dispatcher, remaining = Dispatcher(engine, sinks), 0
     for household_id in engine.household_ids():
+        if engine.anchors:
+            engine.anchors.wake_up(household_id)  # before the database is locked
         state, actions = engine.handle(household_id, Tick())
         report = dispatcher.run_once(household_id)
         for seconds in RETRY_AFTER_SECONDS if sinks else ():

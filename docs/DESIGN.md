@@ -62,6 +62,8 @@ A mismatch holds in every phase but one. If both sides say `RELEASED`, the binde
 
 The write goes out before the local change is final, so the anchor can be ahead if the process dies or the reply is lost in between. Then the next tick finds a mismatch and starts again from zero, which is late but safe.
 
+**The connection wakes up slower than the Sprite.** After about 20 minutes of sleep, the gateway could not find Pinecone's address for about 15 seconds, while OpenRouter answered at once (V9). So a tick first waits up to 30 seconds for an answer, before it locks the database. Opening a private link of the real household starts the same wait in the background, so that the connection is usually ready when the button is pressed. If not, the page asks to press again.
+
 The try-it page has no anchor. Its visitors cause no call to any service.
 
 ### Details that are easy to get wrong
