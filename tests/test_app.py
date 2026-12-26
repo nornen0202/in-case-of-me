@@ -275,7 +275,7 @@ def test_a_form_without_an_id_is_refused(home):
 def test_every_form_that_changes_something_carries_a_fresh_id(home):
     pages = [home.client.get(u).text for u in ("/demo", "/demo", f"/o/{home.token('owner')}")]
     ids = [i for page in pages for i in re.findall(r'name="request_id" value="([^"]+)"', page)]
-    assert len(ids) == len(set(ids)) == 4 + 4 + 1
+    assert len(ids) == len(set(ids)) == 5 + 5 + 1
 
 
 def test_a_double_click_on_skip_moves_the_clock_once(home):

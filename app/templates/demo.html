@@ -8,10 +8,11 @@
 <input type="hidden" name="episode" value="{{ view.state.episode }}">
 <button name="action" value="{{ action }}" class="{{ class }}">{{ label }}</button></form>
 {% endmacro %}
-{% macro skip(days, label) %}<button name="days" value="{{ days }}"{% if story.days != days %} class="plain"{% endif %}>{{ label }}</button>{% endmacro %}
+{% macro skip(unit, number, label) %}<button name="{{ unit }}" value="{{ number }}"{% if story.skip != label %} class="plain"{% endif %}>{{ label }}</button>{% endmacro %}
 {% block banner %}<p class="banner">Everyone here is made up. Messages are only shown on this page. <strong>Nothing is sent to anyone.</strong></p>{% endblock %}
 {% block main %}
 {% set phase = view.state.phase.value %}
+{% set skips = [("days", 21, "Skip 3 weeks"), ("days", 7, "Skip 1 week"), ("days", 3, "Skip 3 days")] + ([("hours", 1, "Skip 1 hour")] if view.checkpoint else []) %}
 <h1>The Winters</h1>
 <p class="lead">Evelyn keeps a family binder. What happens to it when she stops answering? Move the clock and see.</p>
 
@@ -32,11 +33,11 @@
       <h3>Try this next</h3>
       <p id="next">{{ story.next }}</p>
       {% if phase == "RELEASED" %}<p><a class="button" href="/demo/binder">Open the binder as Daniel</a></p>{% endif %}
-      {% if phase == "AWAITING_CONFIRMATION" %}<p><a class="button" href="#ruth">Go to Ruth</a></p>{% endif %}
+      {% if story.go_to %}<p><a class="button" href="{{ story.go_to[0] }}">{{ story.go_to[1] }}</a></p>{% endif %}
       <form method="post" action="/demo/skip" class="row">
         {{ parts.request_id() }}
-        {% for days, label in [(21, "Skip 3 weeks"), (7, "Skip 1 week"), (3, "Skip 3 days")] if days == story.days %}{{ skip(days, label) }}{% endfor %}
-        {% for days, label in [(21, "Skip 3 weeks"), (7, "Skip 1 week"), (3, "Skip 3 days")] if days != story.days %}{{ skip(days, label) }}{% endfor %}
+        {% for unit, number, label in skips if label == story.skip %}{{ skip(unit, number, label) }}{% endfor %}
+        {% for unit, number, label in skips if label != story.skip %}{{ skip(unit, number, label) }}{% endfor %}
       </form>
     </div>
   </div>
@@ -65,6 +66,23 @@
   {{ parts.inbox(view.inboxes.daniel, "inbox-daniel", 1) }}
 </section>
 </div>
+
+<section id="disk" class="disk" aria-labelledby="disk-title">
+  <h2 id="disk-title">Turn back the disk</h2>
+  <p>Fly.io can put a Sprite back to a saved checkpoint. Everything on its disk goes back, also what Evelyn has answered since. The clock goes on.</p>
+  <div class="ends{% if not view.fits %} apart{% endif %}">
+    <div class="sheet"><h3>On the disk</h3><p>Row {{ view.disk.seq }} of the ledger<br>{{ parts.stage(view.disk.phase) }}</p></div>
+    <p class="verdict" id="fits">{{ "They fit" if view.fits else "They do not fit" }}</p>
+    <div class="sheet"><h3>The copy outside</h3><p>{% if view.outside %}Row {{ view.outside.seq }} of the ledger<br>{{ parts.stage(view.outside.phase) }}{% else %}Not written yet{% endif %}</p></div>
+  </div>
+  <form method="post" action="/demo/checkpoint" class="row">
+    {{ parts.request_id() }}
+    <button name="action" value="save"{% if view.checkpoint %} class="plain"{% endif %}>{{ "Save a new checkpoint" if view.checkpoint else "Save a checkpoint" }}</button>
+    {% if view.checkpoint %}<button name="action" value="restore"{% if not story.go_to or story.go_to[0] != "#disk" %} class="plain"{% endif %}>Restore the one from {{ view.checkpoint.saved_at.strftime("%b") }} {{ view.checkpoint.saved_at.day }}, {{ view.checkpoint.saved_at | clock }}</button>{% endif %}
+  </form>
+  <form method="post" action="/demo/show" class="shortcut"><p>In a hurry? Start over right after a restore that erased Evelyn’s answer.</p><button class="plain">Show me that moment</button></form>
+  <p class="note">On this page the copy outside is a second table that a restore does not touch. The real household keeps it in Pinecone.</p>
+</section>
 
 <section aria-labelledby="written">
   <h2 id="written">What was written down</h2>

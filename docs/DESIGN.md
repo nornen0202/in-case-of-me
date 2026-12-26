@@ -66,7 +66,7 @@ The write goes out before the local change is final, so the anchor can be ahead 
 
 **The connection can wake up later than the Sprite.** Twice after about 20 minutes of sleep, Pinecone could not be reached for 10 to 15 seconds, because the gateway did not find its address. A third time, after 28 minutes, it answered at once (V9). We do not know what decides it. So a tick first waits up to 30 seconds for an answer, before it locks the database. Opening a private link of the real household starts the same wait in the background, so that the connection is usually ready when the button is pressed. If not, the page asks to press again.
 
-The try-it page has no anchor. Its visitors cause no call to any service.
+The try-it page uses the same code with a table of its own instead of Pinecone ("Checkpoints on the try-it page"). Its visitors cause no call to any service.
 
 ### Details that are easy to get wrong
 
@@ -156,7 +156,13 @@ Where the documents come from can be swapped (`binder/sources.py`): a local fold
 
 `/demo` gives each visitor their own pretend household and their own clock. "Skip 3 weeks" moves that clock and stops at every moment the scheduled wake-up would have acted. The state machine, engine and outbox are the ones the real app uses. The page shows all three inboxes. Nothing is sent, and the page says so.
 
-Visitors cannot type or upload anything. They can move the clock, check in as the owner, answer as the contact and press preset questions, some of which the binder cannot answer.
+Visitors cannot type or upload anything. They can move the clock, check in as the owner, answer as the contact, save and restore a checkpoint, and press preset questions, some of which the binder cannot answer.
+
+### Checkpoints on the try-it page
+
+A visitor can save one checkpoint and restore it (`demo/outside.py`). The Sprite itself is not touched. A checkpoint here is a copy of the session's own rows in the tables of the app, and a restore puts them back. Two things are left alone, as on a real Sprite: the clock, and the copy of the ledger's end. That copy is in a second table here and in Pinecone for the real household. The engine gets both through the same interface, so the comparison, the hold and the gate in front of the documents (`app/gate.py`) are the same code.
+
+Two scenes show what it is for. The owner answers, a restore erases the answer, and the contact confirms: the binder stays closed. Or the owner closes an open binder, and a restore opens it again: the family gets no documents. The page then says what would have happened without the copy outside. For the first scene it asks the same rules without the copy. For the second it follows from the restored disk, which says that the binder is open.
 
 Demo data is in a separate database file. A session ends 30 minutes after it was last used and is deleted at the next visit or tick, and one visitor cannot reach another's.
 

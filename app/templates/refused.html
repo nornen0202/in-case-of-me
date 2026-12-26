@@ -7,6 +7,10 @@
 <h1>This copy of the story has ended</h1>
 <p class="lead">It is deleted after 30 minutes without use.</p>
 <p><a class="button" href="/demo">Start a new one</a></p>
+{% elif status == 403 and stopped %}
+<h1>Daniel gets no papers</h1>
+<p class="lead">On the restored disk the binder was open. The copy outside knew that it had been closed since. So the app closed it again, before it showed anything.</p>
+<p><a class="button" href="/demo">Back to the story</a></p>
 {% elif status == 403 %}
 <h1>The binder is closed</h1>
 <p class="lead">Daniel can read it only after Ruth has confirmed that Evelyn cannot answer.</p>

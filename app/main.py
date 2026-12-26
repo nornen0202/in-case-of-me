@@ -21,11 +21,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as AnyHTTPException
 
-from app.settings import Settings
+from app.gate import may_read
 from app.inbox import letters
 from app.paper import draw
 from app.proof import MEASURED, public_row
 from app.record import ANCHOR_TEXT, RecordFile
+from app.settings import Settings
 from app.shelves import shelve
 from app.sleep import SleepWatch, in_words as time_in_words
 from binder.desk import Desk
@@ -238,15 +239,10 @@ def create_app(
         """The binder. Every request, also for a single document, passes the same gate."""
         info = holder(token, "family")
         with within(4):
-            shown, _ = engine.family_may_read(info.household_id)
-            if not shown and engine.catch_up(info.household_id) == "same":
-                # Open on both sides after a restore: the ledger is in step again, so look once more.
-                # If the check has closed the binder instead, this link has ended.
-                holder(token, "family")
-                shown, _ = engine.family_may_read(info.household_id)
+            shown = may_read(engine, info.household_id)
         if not shown:
+            holder(token, "family")  # if the check has closed the binder, this link has ended
             wake_anchors(info)
-            holder(token, "family")
             return pages.TemplateResponse(request, "not_now.html", status_code=503, headers={"Retry-After": "15"})
         return household_page(request, "family.html", info, **binder_view(document, question))
 
@@ -279,6 +275,13 @@ def create_app(
     def back_to_demo() -> RedirectResponse:
         return RedirectResponse("/demo", 303)
 
+    def with_cookie(response, session_id: str):
+        response.set_cookie(
+            DEMO_COOKIE, session_id, max_age=int(KEEP_FOR.total_seconds()), httponly=True, samesite="lax",
+            path="/demo", secure=settings.base_url.startswith("https://"),
+        )
+        return response
+
     def ignored(entry: ledger.Entry) -> str | None:
         return next((a["reason"] for a in entry.data.get("actions", ()) if a["type"] == "Ignored"), None)
 
@@ -290,16 +293,32 @@ def create_app(
         view = demo.view(session_id)
         rows = [(public_row(entry), ignored(entry)) for entry in view.history[:12]]
         response = pages.TemplateResponse(request, "demo.html", {"view": view, "rows": rows, "story": tell(view)})
-        response.set_cookie(
-            DEMO_COOKIE, session_id, max_age=int(KEEP_FOR.total_seconds()), httponly=True, samesite="lax",
-            path="/demo", secure=settings.base_url.startswith("https://"),
-        )
-        return response
+        return with_cookie(response, session_id)
 
     @app.post("/demo/skip")
-    def demo_skip(request: Request, days: Annotated[int, Form(ge=1, le=MAX_SKIP.days)], request_id: RequestId):
-        demo.skip(session_of(request), timedelta(days=days), request_id)
+    def demo_skip(
+        request: Request, request_id: RequestId, days: Annotated[int, Form(ge=0, le=MAX_SKIP.days)] = 0,
+        hours: Annotated[int, Form(ge=0, le=23)] = 0,
+    ):
+        delta = timedelta(days=days, hours=hours)
+        if not timedelta(0) < delta <= MAX_SKIP:
+            raise HTTPException(422)
+        demo.skip(session_of(request), delta, request_id)
         return back_to_demo()
+
+    @app.post("/demo/checkpoint")
+    def demo_checkpoint(request: Request, action: Annotated[str, Form()], request_id: RequestId):
+        """A saved copy of this visitor's own rows, and nothing of the Sprite."""
+        actions = {"save": demo.save_checkpoint, "restore": demo.restore}
+        if action not in actions:
+            raise HTTPException(422)
+        actions[action](session_of(request), request_id)
+        return back_to_demo()
+
+    @app.post("/demo/show")
+    def demo_show():
+        """A new story at the moment after a restore that erased an answer."""
+        return with_cookie(back_to_demo(), demo.create_after_a_restore())
 
     @app.post("/demo/act")
     def demo_act(
@@ -320,8 +339,11 @@ def create_app(
 
     @app.get("/demo/binder", response_class=HTMLResponse)
     def demo_binder(request: Request, document: str | None = None, question: str | None = None):
-        if demo.view(session_of(request)).state.phase is not Phase.RELEASED:
-            raise HTTPException(403, "The binder is closed.")
+        session_id = session_of(request)
+        if not demo.may_read(session_id):
+            checkpoint = demo.view(session_id).checkpoint
+            stopped = checkpoint is not None and checkpoint.prevented == "shown"
+            return pages.TemplateResponse(request, "refused.html", {"status": 403, "stopped": stopped}, status_code=403)
         return pages.TemplateResponse(
             request, "demo_binder.html", {"profile": PROFILE} | binder_view(document, question)
         )

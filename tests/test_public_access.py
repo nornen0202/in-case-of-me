@@ -57,6 +57,15 @@ def walk_through_the_demo(client):
     press("/demo/act", action="deny")
     press("/demo/skip", days=21)
     press("/demo/act", action="confirm")
+    press("/demo/checkpoint", action="save")
+    press("/demo/act", action="check_in")
+    press("/demo/checkpoint", action="restore")
+    seen.append(client.get("/demo/binder"))
+    assert seen[-1].status_code == 403 and "Daniel gets no papers" in seen[-1].text
+    seen += [client.post("/demo/show"), client.get("/demo")]
+    press("/demo/act", action="confirm")
+    press("/demo/skip", days=24)
+    press("/demo/act", action="confirm")
     page = client.get("/demo/binder")
     assert page.status_code == 200
     seen.append(page)
@@ -94,7 +103,8 @@ def test_visitors_have_no_way_to_type_upload_or_send(released):
     assert set(re.findall(r'<input type="(\w+)"', pages)) == {"hidden"} and len(re.findall(r"<input", pages)) == len(
         re.findall(r'<input type="hidden"', pages))
     assert not re.search(r"<textarea|<select|contenteditable|multipart|type=.file", pages)
-    assert set(re.findall(r'<form method="post" action="([^"]+)"', pages)) == {"/demo/skip", "/demo/act", "/demo/restart"}
+    assert set(re.findall(r'<form method="post" action="([^"]+)"', pages)) == {
+        "/demo/skip", "/demo/act", "/demo/restart", "/demo/checkpoint", "/demo/show"}
 
 
 def test_there_are_no_other_addresses(released):
@@ -104,6 +114,7 @@ def test_there_are_no_other_addresses(released):
     assert known - {("HEAD", p) for _, p in known} == {
         ("GET", "/"), ("GET", "/proof"), ("GET", "/healthz"), ("MOUNT", "/static"),
         ("GET", "/demo"), ("POST", "/demo/skip"), ("POST", "/demo/act"), ("POST", "/demo/restart"), ("GET", "/demo/binder"),
+        ("POST", "/demo/checkpoint"), ("POST", "/demo/show"),
         ("GET", "/o/{token}"), ("POST", "/o/{token}"), ("GET", "/c/{token}"), ("POST", "/c/{token}"),
         ("GET", "/i/{token}"), ("GET", "/f/{token}"),
     }
