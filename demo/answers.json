@@ -1,0 +1,99 @@
+[
+  {
+    "id": "life-insurance",
+    "question": "How much does the life insurance from Evelyn's job pay out?",
+    "answer": "It pays twice her base salary, which comes to $184,000 in 2026.",
+    "citations": [
+      {
+        "document": "03-life-insurance-summary.md",
+        "quote": "The benefit is twice my base salary, which comes to $184,000 in 2026."
+      }
+    ],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-tune-d-model.json",
+      "question": "tune-02",
+      "code": "f46804b805c71d255fe7a16414e12548dd1482ba"
+    }
+  },
+  {
+    "id": "late-fee",
+    "question": "What is the late fee on the mortgage, and after which day does it apply?",
+    "answer": "The late charge is $75.61, and it applies to a payment received after the 16th of the month.",
+    "citations": [
+      {
+        "document": "02-mortgage-statement.md",
+        "quote": "A late charge of $75.61 applies to a payment received after the 16th of the month."
+      }
+    ],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-test-raw.json",
+      "question": "q23",
+      "code": "5dad51bdd5f037af57e285985ff9591697780468"
+    }
+  },
+  {
+    "id": "passwords",
+    "question": "How do I get into Evelyn's saved passwords?",
+    "answer": "Daniel can request access through Lockwren as Evelyn’s emergency contact, and it opens if she does not refuse within 5 days. If that fails, the sealed “Digital” envelope in the safe deposit box contains the Lockwren recovery sheet and the way to unlock her phone and laptop.",
+    "citations": [
+      {
+        "document": "14-phones-and-online-accounts.md",
+        "quote": "I use a password manager called Lockwren. Daniel is my emergency contact there. He can ask for access from his own Lockwren account. If I do not refuse within 5 days, it opens to him.\n\nIf that does not work, there is a sealed envelope marked \"Digital\" in the safe deposit box. It has the recovery sheet for Lockwren and the way to unlock my phone and laptop."
+      }
+    ],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-test-raw.json",
+      "question": "q12",
+      "code": "5dad51bdd5f037af57e285985ff9591697780468"
+    }
+  },
+  {
+    "id": "water",
+    "question": "A pipe burst. How do I turn off the water to the whole house?",
+    "answer": "The main water shut-off is in the basement on the wall behind the washing machine. Turn the red lever a quarter turn.",
+    "citations": [
+      {
+        "document": "07-utilities-and-house.md",
+        "quote": "- **Main water shut-off:** basement, on the wall behind the washing machine. Turn the red lever a quarter turn."
+      }
+    ],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-test-raw.json",
+      "question": "q13",
+      "code": "5dad51bdd5f037af57e285985ff9591697780468"
+    }
+  },
+  {
+    "id": "funeral",
+    "question": "What did Evelyn want for her funeral?",
+    "answer": "Evelyn wanted cremation and a small gathering at the lake in summer, with no flowers; she suggested the Fernhill Library as a place for people to give something instead.",
+    "citations": [
+      {
+        "document": "09-will-and-legal-papers.md",
+        "quote": "Cremation, and a small gathering at the lake in summer. No flowers. If people want to give something, the Fernhill Library is a good place."
+      }
+    ],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-test-raw.json",
+      "question": "q15",
+      "code": "5dad51bdd5f037af57e285985ff9591697780468"
+    }
+  },
+  {
+    "id": "funeral-home",
+    "question": "Which funeral home should I use?",
+    "answer": "I could not find that in the binder.",
+    "citations": [],
+    "written_by": "nvidia/nemotron-3.5-super-vl:free",
+    "source": {
+      "file": "eval/results/m2-test-raw.json",
+      "question": "q20",
+      "code": "5dad51bdd5f037af57e285985ff9591697780468"
+    }
+  }
+]

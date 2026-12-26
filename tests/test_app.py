@@ -1,9 +1,11 @@
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from html import unescape
 from itertools import count
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,7 +13,9 @@ from app import manage
 from app.main import create_app
 from app.settings import Settings
 from binder.documents import split
-from binder.methods import CHOSEN, version
+from binder.desk import Desk
+from binder.model import FreeModel
+from binder.search import PineconeSearch, WordSearch
 from binder.sources import LocalFolder
 from core.clock import SimulatedClock
 from core.engine import Engine
@@ -19,8 +23,8 @@ from core.machine import ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
-from demo.questions import QUESTIONS
 from demo.sessions import DemoSessions
+from gateway.client import HttpGateway
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
 FRESH = (f"request-{n}" for n in count())
@@ -35,7 +39,9 @@ def hidden(page, name):
     return re.search(rf'name="{name}" value="([^"]*)"', page.text).group(1)
 
 
-EXAMPLE = Path(__file__).parent.parent / "ops" / "household.example.json"
+ROOT = Path(__file__).parent.parent
+EXAMPLE = ROOT / "ops" / "household.example.json"
+BUTTONS = json.loads((ROOT / "demo" / "answers.json").read_text(encoding="utf-8"))
 
 
 class Home:
@@ -78,8 +84,11 @@ def home(tmp_path, monkeypatch):
     return Home(tmp_path)
 
 
-def test_healthz(home):
-    assert home.client.get("/healthz").json() == {"ok": True}
+def test_healthz_names_the_deployed_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.main.COMMIT", tmp_path / "COMMIT")
+    assert Home(tmp_path).client.get("/healthz").json() == {"ok": True, "commit": None}
+    (tmp_path / "COMMIT").write_text("0123456789abcdef0123456789abcdef01234567")
+    assert TestClient(create_app(Settings(data_dir=tmp_path))).get("/healthz").json() == {"ok": True, "commit": "0123456"}
 
 
 def test_opening_the_link_is_not_a_check_in_but_pressing_the_button_is(home):
@@ -310,36 +319,60 @@ def real_binder(tmp_path):
     return Home(tmp_path).client
 
 
-def test_preset_questions_are_answered_with_a_quote_or_refused(real_binder):
+def test_each_button_shows_the_prepared_answer_and_quote_letter_by_letter(real_binder):
     client = real_binder
-    assert client.get("/demo/binder", params={"question": "will"}).status_code == 409
+    assert client.get("/demo/binder", params={"question": "water"}).status_code == 409
     open_binder(client)
     page = client.get("/demo/binder").text
-    assert page.count('name="question"') == 6 and "<textarea" not in page and 'type="text"' not in page
-    answered = client.get("/demo/binder", params={"question": "will"}).text
-    assert 'data-verdict="answered"' in answered and "vault at Alden &amp; Frost" in answered
-    assert "/demo/binder?document=09-will-and-legal-papers.md" in answered and "word match" in answered
-    refused = client.get("/demo/binder", params={"question": "passcode"}).text
-    assert 'data-verdict="refused"' in refused and "I could not find that in the binder." in refused
-    for words in ("Where is the will?", "dev-03", ""):
+    assert re.findall(r'name="question" value="([^"]*)"', page) == [b["id"] for b in BUTTONS]
+    assert "<textarea" not in page and 'type="text"' not in page
+    for button in BUTTONS:
+        page = client.get("/demo/binder", params={"question": button["id"]}).text
+        shown = lambda pattern: [unescape(x) for x in re.findall(pattern, page, re.S)]
+        assert shown(r'aria-current="true">(.*?)</button>') == shown(r"<h3>(.*?)</h3>") == [button["question"]]
+        assert shown(r'<p class="answer">(.*?)</p>') == [button["answer"]]
+        assert shown(r'<p class="quote">(.*?)</p>') == [c["quote"] for c in button["citations"]]
+        assert shown(r'From <a href="/demo/binder\?document=(.*?)"') == [c["document"] for c in button["citations"]]
+        assert ('data-verdict="refused"' in page) == (not button["citations"]) and button["written_by"] in page
+    for words in ("Where is the will?", "q23", ""):
         assert client.get("/demo/binder", params={"question": words}).status_code == 404
 
 
-def test_an_answer_written_by_a_model_says_so_and_shows_its_quote(tmp_path):
-    chunks = [c for d in LocalFolder(EXAMPLE.parent.parent / "demo" / "binder").documents() for c in split(d)]
-    chunk = next(c for c in chunks if "original signed will" in c.text)
-    citation = {"chunk_id": chunk.id, "document": chunk.document, "title": chunk.title, "quote": "The **original signed will** is in the vault"}
-    kept = {QUESTIONS["will"]: {"text": "Ask the <lawyer>.", "citations": [citation], "verdict": "answered"},
-            QUESTIONS["fund"]: {"text": "", "citations": [], "verdict": "refused"}}
-    (tmp_path / "answers.json").write_text(json.dumps({"version": version(CHOSEN, chunks), "answers": kept}))
+def test_pressing_the_buttons_calls_no_model_and_no_search(tmp_path, monkeypatch):
+    calls = []
+
+    def refuse(self, request, **_):
+        calls.append(str(request.url))
+        raise httpx.ConnectError("no calls from the web service", request=request)
+
+    # Even with both connections in the environment, nothing may go out.
+    monkeypatch.setenv("ICM_GATEWAY_URL_TEMPLATE", "http://gateway.example/{provider}/{connection_id}/{path}")
+    monkeypatch.setenv("ICM_CONNECTION_PINECONE", "example-a")
+    monkeypatch.setenv("ICM_CONNECTION_OPENROUTER", "example-b")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    monkeypatch.setattr(HttpGateway, "request", lambda self, *a, **_: calls.append(a))
+    monkeypatch.setattr(WordSearch, "search", lambda self, *a, **_: calls.append(a))
+    monkeypatch.setattr(PineconeSearch, "search", lambda self, *a, **_: calls.append(a))
+    monkeypatch.setattr(FreeModel, "ask", lambda self, *a, **_: calls.append(a))
     client = Home(tmp_path).client
     open_binder(client)
-    page = client.get("/demo/binder", params={"question": "will"}).text
-    assert "Ask the &lt;lawyer&gt;." in page and "The original signed will is in the vault" in page
-    assert CHOSEN.with_model in page and "found word for word" in page and "Extractive" not in page
-    page = client.get("/demo/binder", params={"question": "fund"}).text
-    assert 'data-verdict="refused"' in page and CHOSEN.with_model in page and "word for word" not in page
-    assert "not written by a model" in client.get("/demo/binder", params={"question": "keys"}).text
+    for button in BUTTONS:
+        assert client.get("/demo/binder", params={"question": button["id"]}).status_code == 200
+    assert calls == []
+    with pytest.raises(httpx.ConnectError):  # the trap does catch a call
+        httpx.get("http://gateway.example/")
+    assert calls
+
+
+def test_a_button_whose_quote_is_not_in_the_named_document_is_not_offered(tmp_path):
+    chunks = [c for d in LocalFolder(ROOT / "demo" / "binder").documents() for c in split(d)]
+    changed = json.loads(json.dumps(BUTTONS))
+    changed[0]["citations"][0]["quote"] = "The benefit is $1,000,000."
+    changed[1]["citations"][0]["document"] = "03-life-insurance-summary.md"
+    changed[2]["citations"] = []
+    file = tmp_path / "answers.json"
+    file.write_text(json.dumps(changed), encoding="utf-8")
+    assert list(Desk(file, chunks).questions) == [b["id"] for b in BUTTONS[3:]]
 
 
 def test_another_visitor_cannot_answer_for_this_family(home):

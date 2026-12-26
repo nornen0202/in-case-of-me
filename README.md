@@ -1,13 +1,13 @@
 # In Case of Me
 
-A personal agent that sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check, and asks me once a week if I'm still here. If I stop answering and the person I trust confirms it, it opens my family binder to my family and answers their questions with lines from it, quoting the exact document.
+A personal agent that sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check, and asks me once a week if I'm still here. If I stop answering and the person I trust confirms it, it opens my family binder to my family. The try-it page also shows questions to a made-up binder, each answered with a quote from the exact document or with "I could not find that in the binder."
 
 Restoring an old checkpoint does not open it: when time looks wrong, everything starts again from zero. The exceptions are listed under "Known limits" in the design.
 
 Built during Fly.io Hack-mas 2026 (December 26, 2026 to January 1, 2027). Work in progress.
 
 - How it works and why: [docs/DESIGN.md](docs/DESIGN.md)
-- Measurement protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md)
+- Measurement protocol and results: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - What we checked on the platform: [docs/platform-verification.md](docs/platform-verification.md)
 
 ## Run it locally

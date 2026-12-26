@@ -1,23 +1,18 @@
 """Search through a pretend connector, answers made of the binder's own lines, refusals."""
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
 
 from binder.answer import NOT_FOUND, Verdict, quote_is_in
-from binder.desk import Desk
 from binder.documents import split
 from binder.extract import Extractor, LineExtractor, line_chunks, plain, split_lines
 from binder.methods import Chosen, pinecone
-from binder.model import FreeModel
 from binder.search import RERANKER, Hit, PineconeSearch, WordSearch
 from binder.sources import BoxFolder, LocalFolder
-from demo.questions import QUESTIONS
 from gateway.client import FakeGateway, GatewayError, GatewaySettings, HttpGateway
-from test_model import Pretend as PretendModel
 
 ROOT = Path(__file__).parent.parent
 CHUNKS = [c for d in LocalFolder(ROOT / "demo" / "binder").documents() for c in split(d)]
@@ -206,108 +201,6 @@ def test_long_paragraphs_are_cut_into_sentences():
     text = " ".join(f"Sentence {n} says something about the house." for n in range(20))
     lines = [q for q, _ in split_lines(text)]
     assert len(lines) == 20 and all(quote_is_in(q, text) for q in lines)
-
-
-# --- The desk ---
-
-
-def test_the_desk_answers_only_what_is_on_its_list():
-    desk = Desk(QUESTIONS, CHUNKS, people=["Evelyn"])
-    verdicts = {id: desk.ask(id).answer.verdict for id in desk.questions}
-    assert set(verdicts.values()) == {Verdict.ANSWERED, Verdict.REFUSED}
-    with pytest.raises(KeyError):
-        desk.ask("Where is the original will?")
-
-
-def desk_with(service, saved=None, chunks=CHUNKS, chosen=Chosen("lines", 0.3)):
-    return Desk(QUESTIONS, chunks, ["Evelyn"], gateway=service.gateway(), chosen=chosen, saved=saved)
-
-
-@pytest.fixture
-def filled():
-    service = PretendPinecone()
-    service.records = dict.fromkeys([c.id for c in CHUNKS + LINES], "")
-    return service
-
-
-def test_the_desk_searches_each_question_once_even_after_a_restart(filled, tmp_path):
-    saved = tmp_path / "answers.json"
-    desk = desk_with(filled, saved)
-    first = {id: desk.ask(id) for id in desk.questions}
-    assert {r.searched_with for r in first.values()} == {"Pinecone"} and len(filled.requests) == len(first)
-    assert {r.answer.verdict for r in first.values()} == {Verdict.ANSWERED, Verdict.REFUSED}
-    again = desk_with(filled, saved)
-    assert {id: again.ask(id) for id in again.questions} == first and len(filled.requests) == len(first)
-
-
-@pytest.mark.parametrize("change", ["document", "threshold", "method"])
-def test_kept_answers_are_dropped_when_the_binder_or_the_settings_change(filled, tmp_path, change):
-    saved = tmp_path / "answers.json"
-    desk_with(filled, saved).ask("will")
-    chunks = [replace(c, text=c.text + " ") for c in CHUNKS] if change == "document" else CHUNKS
-    chosen = {"threshold": Chosen("lines", 0.31), "method": Chosen("reranked", 0.3)}.get(change, Chosen("lines", 0.3))
-    desk_with(filled, saved, chunks, chosen).ask("will")
-    assert len(filled.requests) == 2
-
-
-def test_a_kept_answer_with_a_wrong_quote_or_a_broken_file_is_not_used(filled, tmp_path):
-    saved = tmp_path / "answers.json"
-    desk_with(filled, saved).ask("will")
-    kept = json.loads(saved.read_text())
-    for answer in kept["answers"].values():
-        answer["citations"][0]["quote"] = "The will is at the bank."
-    for content in (json.dumps(kept), "{", "[]"):
-        saved.write_text(content)
-        assert "Alden & Frost" in desk_with(filled, saved).ask("will").answer.text
-    assert len(filled.requests) == 4
-
-
-def test_the_desk_falls_back_and_tries_the_connector_again_next_time(filled, tmp_path):
-    filled.failures = [403]
-    desk = desk_with(filled, tmp_path / "answers.json")
-    first, second = desk.ask("will"), desk.ask("will")
-    assert (first.searched_with, second.searched_with) == ("word match", "Pinecone")
-    assert first.answer.verdict is Verdict.ANSWERED
-
-
-class BothServices:
-    """Pinecone as above, and a model that gives the prepared replies."""
-
-    def __init__(self, pinecone, *replies):
-        self.pinecone, self.model = pinecone.gateway(), PretendModel(*replies)
-
-    def request(self, method, provider, path, **options):
-        return (self.model if provider == "openrouter" else self.pinecone).request(method, provider, path, **options)
-
-
-FREE_ONE = "example/model:free"
-SAYS = {"answerable": True, "quote": "The **original signed will** is in the vault at Alden & Frost", "answer": "At the lawyer's."}
-
-
-def test_a_model_answers_beforehand_and_never_when_a_visitor_asks(filled, tmp_path):
-    both = BothServices(filled, SAYS, {"answerable": False, "quote": "", "answer": ""}, SAYS | {"quote": "Made up."})
-    questions = {id: QUESTIONS[id] for id in ("will", "passcode", "keys")}
-    chosen, saved = Chosen("lines", 0.3, with_model=FREE_ONE), tmp_path / "answers.json"
-    new_desk = lambda gateway: Desk(questions, CHUNKS, ["Evelyn"], gateway=gateway, chosen=chosen, saved=saved)
-    done = new_desk(both).prepare(FreeModel(both, FREE_ONE, max_calls=3, sleep=lambda _: None))
-    assert done["will"] == "answered" and done["passcode"] == "refused" and "quote" in done["keys"]
-    for gateway in (both, None):  # prepared answers do not need any connection
-        desk = new_desk(gateway)
-        reply = desk.ask("will")
-        assert (reply.answer.text, reply.written_by) == ("At the lawyer's.", FREE_ONE)
-        assert reply.answer.citations[0].document == "09-will-and-legal-papers.md"
-        assert desk.ask("passcode").answer.verdict is Verdict.REFUSED
-        assert desk.ask("keys").written_by is None and desk.ask("keys").answer.verdict is Verdict.ANSWERED
-    assert len(both.model.calls) == 3
-    assert "keys" not in new_desk(None)._known and len(new_desk(None)._known) == 2
-
-
-def test_only_the_chosen_model_prepares_answers(filled):
-    both = BothServices(filled)
-    desk = Desk(QUESTIONS, CHUNKS, gateway=both, chosen=Chosen("lines", 0.3, with_model=FREE_ONE))
-    with pytest.raises(ValueError):
-        desk.prepare(FreeModel(both, "another/model:free", max_calls=3))
-
 
 # --- Sources ---
 

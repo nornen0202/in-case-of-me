@@ -1,0 +1,29 @@
+  test-01  q04    wrong                  verbatim=True from_gold=True missing=['802-555-0117']
+  test-02  q14    correct                
+  test-03  q23    correct                
+  test-04  q24    correct                
+  test-05  q10    correct                
+  test-06  q02    correct                
+  test-07  q09    correct                
+  test-08  q19    wrongly_refused        
+  test-09  q18    correct                
+  test-10  q07    correct                
+  test-11  q13    correct                
+  test-12  q21    correct                
+  test-13  q11    wrongly_refused        
+  test-14  q17    correct                
+  test-15  q15    correct                
+  test-16  q06    correct                
+  test-17  q03    wrongly_refused        
+  test-18  q16    correct                
+  test-19  q22    correct                
+  test-20  q12    correct                
+  test-21  q08    rightly_refused        
+  test-22  q05    rightly_refused        
+  test-23  q25    rightly_refused        
+  test-24  q20    rightly_refused        
+  test-25  q01    rightly_refused        
+  test-26  q26    rightly_refused        
+counts: {'correct': 16, 'wrong': 1, 'wrongly_refused': 3, 'rightly_refused': 6, 'answered_unanswerable': 0}
+extra: {'answer_text_missing_fact': 6, 'call_failed': 0, 'not_usable': 1}
+asked: 26 key: 26 not asked: []

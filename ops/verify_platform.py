@@ -51,6 +51,7 @@ _SECRETS = [
     (re.compile(r"\b(fm\d_|FlyV1 |fo1_|sk-|pcsk_)[\w\-+/=,.]+"), "[token]"),
     (re.compile(r"(?i)(bearer|token|authorization:)\s+[\w\-+/=.]{16,}"), r"\1 [token]"),
     (re.compile(r"\bconn_\w+"), "[connection id]"),
+    (re.compile(r"(ICM_CONNECTION_\w+\W{1,6})[\w-]{8,}"), r"\1[connection id]"),
     (re.compile(r"(/v1/gateway/[\w-]+/)[\w-]{16,}"), r"\1[connection id]"),
     (re.compile(r'("(?:id|connection_id)"\s*:\s*")[\w-]{16,}"'), r'\1[id]"'),
     (re.compile(r"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b"), "[uuid]"),

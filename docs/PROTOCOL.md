@@ -127,3 +127,27 @@ The lead scored the tuning results separately with their own answer key, got the
 7. Recorded for each question: number, question, answer, every quote, the documents cited, the best search score, whether it was refused, which way answered (D, or C as fallback), whether the call failed, whether the quote check or the form failed, and the model id in the reply. The format is that of the tuning results without `answerable`, `result` and `counts`.
 8. The raw results are committed as `eval/results/m2-test-raw.json`. Nothing about how answers are made is changed after they are seen, not even for an obvious mistake.
 9. The answers for the try-it page are prepared only after the scoring, from the list of questions that the lead sends.
+
+### 2026-12-27, result of the M2 test set, and what follows from it
+
+Run once with the answer settings of commit `5dad51b`. Raw results: `eval/results/m2-test-raw.json`. The lead scored them with a key that had been written before the run and whose SHA-256 is the one in rule 3.
+
+| Questions | Correct | Wrong | Wrongly refused | Refused, as they should be | Answered without an answer in the binder |
+| --- | --- | --- | --- | --- | --- |
+| 20 with an answer | 16 | 1 | 3 | | |
+| 6 without | | | | 6 | 0 |
+
+- All 17 answers carry quotes that stand in the fictional documents word for word.
+- 26 questions took 27 calls. One call failed at the service (502) and worked the second time. No question ended as "call failed". One quote failed the check (q19), and C answered there with a refusal.
+- To score it again: `python eval/score_m2.py eval/questions_test_key.json eval/results/m2-test-raw.json demo/binder eval/questions_test_idmap.json`. The output is `eval/results/m2-test-scored.txt`.
+- `top_k` is 12 in the tuning result and 6 in the raw test result. This is a difference in what was written down, not in the settings: the model got 6 passages both times, and 12 is the number of lines that the fallback looks at.
+
+The way of answering stays as it was. A change after seeing these results would make the numbers above those of another version. So these are known limits:
+
+- q04, wrong. "Who should I call first?" got the right document and the right person, but the quote does not hold the phone number that the key asks for.
+- q03, wrongly refused by the model. Presumably because the fee and the date stand in two separate places and only one continuous quote is allowed. Not confirmed.
+- q11, wrongly refused by the model, though the binder says what to do when Theo has trouble breathing. Cause not known.
+- q19, wrongly refused. The model's quote was not in the passages, so it was thrown out, and C refused.
+- q24, counted as correct by the rules, which look at the quote. The sentence of the answer breaks off in the middle ("and the writer ("). Cause not confirmed: the reply as the model sent it was not kept.
+
+The six buttons of the try-it page show answers from these files as they were recorded: `tune-02` from the tuning run and q23, q12, q13, q15 and q20 from the test run. No question was asked again. `demo/answers.json` names the source of each, and tests compare them letter by letter. The lead picked them after the scoring, so they are examples and say nothing about how often answers are right. The table does.

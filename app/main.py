@@ -21,20 +21,20 @@ from fastapi.templating import Jinja2Templates
 
 from app.settings import Settings
 from app.inbox import letters
-from binder.desk import Desk, gateway_from_env
+from binder.desk import Desk
 from binder.documents import split
-from binder.extract import plain
 from binder.sources import LocalFolder
 from core.clock import Clock, SystemClock
 from core.engine import Engine, TokenInfo
 from core.machine import ContactConfirm, ContactDeny, OwnerCheckIn, Phase
 from core.outbox import Dispatcher, Inbox, Sink
 from core.store import Store
-from demo.questions import QUESTIONS
 from demo.sessions import KEEP_FOR, MAX_SKIP, PROFILE, DemoSessions
 
 HERE = Path(__file__).parent
 DEMO_BINDER = HERE.parent / "demo" / "binder"
+DEMO_ANSWERS = HERE.parent / "demo" / "answers.json"
+COMMIT = HERE.parent / "COMMIT"  # written by ops/deploy.py
 DEMO_COOKIE = "icm_demo"
 
 # Every form carries a fresh id. Sending the same form twice changes things only once.
@@ -67,10 +67,8 @@ def create_app(
         raise
     demo_documents = {d.name: d for d in LocalFolder(DEMO_BINDER).documents()}
     passages = [chunk for document in demo_documents.values() for chunk in split(document)]
-    desk = Desk(
-        QUESTIONS, passages, [PROFILE.owner_name],
-        gateway=gateway_from_env(), saved=settings.data_dir / "answers.json",
-    )
+    desk = Desk(DEMO_ANSWERS, passages)
+    commit = COMMIT.read_text(encoding="ascii").strip()[:7] if COMMIT.exists() else None
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -86,7 +84,6 @@ def create_app(
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
     pages.env.filters["moment"] = lambda t: f"{t:%a, %b} {t.day}, {t.year}, {t:%H:%M}"
-    pages.env.filters["plain"] = plain
     pages.env.globals.update(phase_text=PHASE_TEXT, new_request_id=lambda: token_urlsafe(12))
 
     @app.middleware("http")
@@ -107,7 +104,7 @@ def create_app(
     def healthz() -> JSONResponse:
         with store.reading() as db:
             db.execute("SELECT 1 FROM households LIMIT 1")
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, "commit": commit})
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):

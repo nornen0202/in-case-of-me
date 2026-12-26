@@ -1,32 +1,51 @@
-"""Let the chosen model answer the preset questions once, before visitors press them.
+"""Copies the recorded answers for the buttons of the try-it page into demo/answers.json.
 
     python -m ops.prepare_answers
 
-Needs the gateway settings of the Pinecone and the OpenRouter connection in the environment.
-Answers that are already kept for this version of the binder and the settings are not asked again.
+The questions, answers and quotes are taken as they stand in the M2 result files, so a visitor
+reads exactly what was measured (docs/PROTOCOL.md, M2). Nothing is asked again here.
 """
 
-from app.main import DEMO_BINDER
-from app.settings import Settings
-from binder.desk import Desk
-from binder.documents import split
-from binder.methods import CHOSEN
-from binder.model import FreeModel
-from binder.sources import LocalFolder
-from demo.questions import QUESTIONS
-from demo.sessions import PROFILE
-from gateway.client import GatewaySettings, HttpGateway
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+OUT = ROOT / "demo" / "answers.json"
+TUNING, TEST = "m2-tune-d-model.json", "m2-test-raw.json"
+# In the order of the page. The binder has no answer to the last one, on purpose.
+BUTTONS = {
+    "life-insurance": (TUNING, "tune-02"),
+    "late-fee": (TEST, "q23"),
+    "passwords": (TEST, "q12"),
+    "water": (TEST, "q13"),
+    "funeral": (TEST, "q15"),
+    "funeral-home": (TEST, "q20"),
+}
+
+
+def read(path: str) -> dict:
+    return json.loads((ROOT / "eval" / path).read_text(encoding="utf-8"))
 
 
 def main() -> None:
-    chunks = [c for d in LocalFolder(DEMO_BINDER).documents() for c in split(d)]
-    gateway = HttpGateway(GatewaySettings.from_env(), timeout=90)
-    desk = Desk(QUESTIONS, chunks, [PROFILE.owner_name], gateway=gateway,
-                saved=Settings.from_env().data_dir / "answers.json")
-    model = FreeModel(gateway, CHOSEN.with_model, max_calls=2 * len(QUESTIONS))
-    for id, what in desk.prepare(model).items():
-        print(f"{id}: {what}")
-    print(f"{model.calls} model calls")
+    tuning_questions = {q["id"]: q["question"] for q in read("questions_tune.json")["questions"]}
+    buttons = []
+    for id, (file, number) in BUTTONS.items():
+        result = read(f"results/{file}")
+        record = next(q for q in result["questions"] if q["id"] == number)
+        if record["call_failed"] or record["not_usable"]:
+            raise SystemExit(f"{number} was not answered by the model")
+        # Every chosen answer has one quote from one document, or none.
+        citations = [{"document": d, "quote": q} for d, q in zip(record["cited"], record["quotes"], strict=True)]
+        buttons.append({
+            "id": id,
+            "question": record.get("question") or tuning_questions[number],
+            "answer": record["answered"],
+            "citations": citations,
+            "written_by": result["model"]["asked_for"],
+            "source": {"file": f"eval/results/{file}", "question": number, "code": result["commit"]},
+        })
+    OUT.write_text(json.dumps(buttons, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

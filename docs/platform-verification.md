@@ -9,7 +9,7 @@ email addresses, ids and the organization's name are blanked out.
 | V1 | flyctl on Windows, and creating the Sprite on the Free plan | works | The Sprite was created on the Free plan without a card, with a spend limit right after. |
 | V2 | Python and tools inside the Sprite | works | Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log. |
 | V3 | Service, public address and wake time (M3) | not run |  |
-| V4 | Scheduled run on a sleeping Sprite | not run |  |
+| V4 | Scheduled run on a sleeping Sprite | works | The hourly schedule woke the suspended Sprite on time and the tick took about 2 seconds. |
 | V5 | Checkpoints: time to create and restore, and creating one from inside | works | Create 2.3 s, restore 4.2 s. A restore can be guessed from inside, but no documented field says that one happened. |
 | V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone works: create, upsert, search. Deepgram and Box have not been called. |
 | V7 | Model connector | partly | The gateway reaches OpenRouter. The first free model answered 429. |
@@ -130,6 +130,31 @@ sh: 1: time: not found
 ```text
 $ fly sprites exec -s icm-main -o ORG -- sh -lc 'date -u +%FT%TZ'
 2026-12-26T13:37:35Z
+```
+
+## V4. Scheduled run on a sleeping Sprite
+
+Run at 2026-12-26T18:20:43+00:00.
+
+**the app's own hourly schedule**
+
+```text
+$ fly sprites automations create icm-main hourly-tick --cron '0 * * * *' --exec --after sleep_if_woken --timeout 2m -- ...
+Status before the run: suspended. Version d36ef79.
+```
+
+**what the schedule recorded**
+
+```text
+$ fly sprites automations get icm-main hourly-tick
+due and triggered 2026-12-26T18:00:00Z, finished 18:00:02Z, exit code 0
+```
+
+**what the app recorded**
+
+```text
+$ last_tick_at in the database
+2026-12-26T18:00:02.45Z. The ledger holds no row for a tick in which nothing happened; its check passes.
 ```
 
 ## V5. Checkpoints: time to create and restore, and creating one from inside

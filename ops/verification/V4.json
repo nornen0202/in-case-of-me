@@ -1,0 +1,31 @@
+{
+  "check": "V4",
+  "ran_at": "2026-12-26T18:20:43+00:00",
+  "stopped": null,
+  "verdict": "works",
+  "note": "The hourly schedule woke the suspended Sprite on time and the tick took about 2 seconds.",
+  "earlier_runs": [],
+  "steps": [
+    {
+      "what": "the app's own hourly schedule",
+      "command": "fly sprites automations create icm-main hourly-tick --cron '0 * * * *' --exec --after sleep_if_woken --timeout 2m -- ...",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "Status before the run: suspended. Version d36ef79."
+    },
+    {
+      "what": "what the schedule recorded",
+      "command": "fly sprites automations get icm-main hourly-tick",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "due and triggered 2026-12-26T18:00:00Z, finished 18:00:02Z, exit code 0"
+    },
+    {
+      "what": "what the app recorded",
+      "command": "last_tick_at in the database",
+      "exit_code": null,
+      "seconds": null,
+      "output": "2026-12-26T18:00:02.45Z. The ledger holds no row for a tick in which nothing happened; its check passes."
+    }
+  ]
+}

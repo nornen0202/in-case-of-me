@@ -92,7 +92,7 @@ The owner, the contact and each family member have their own page with their own
 
 ## Keys to outside services
 
-There are none on the Sprite. Pinecone and OpenRouter are Fly.io connectors: the app calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header.
+There are none on the Sprite. Pinecone and OpenRouter are Fly.io connectors, used when the answers were measured: the code calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header. The web service itself is started without any connection.
 
 ## Questions to the binder
 
@@ -100,13 +100,13 @@ There are none on the Sprite. Pinecone and OpenRouter are Fly.io connectors: the
 2. A free model at OpenRouter reads them and returns whether they answer the question, one quote and a short answer. If it says they do not, the family reads "I could not find that in the binder."
 3. Code looks for the quote in the passages. Only case, spacing and character encoding may differ. The answer is shown only together with that quote and a link to its document.
 
-If the model fails or its quote is not there, a method without a model takes over: search over single lines, Pinecone's reranker, a score threshold, and up to three lines copied word for word. If the question asks for a price, a phone number or a length of time and no such line is there, it refuses. If Pinecone fails too, a plain word search in the app does the same. The page always says which way was used.
+If the model fails or its quote is not there, a method without a model takes over: search over single lines, Pinecone's reranker, a score threshold, and up to three lines copied word for word. If the question asks for a price, a phone number or a length of time and no such line is there, it refuses.
 
 PROTOCOL.md, M2, says how this was chosen from four methods. Only the fictional binder goes to the free model, because free endpoints may keep what they are sent. A real household would need another model connection.
 
 The check proves that the quoted words are in the document. It does not prove that they answer the question. PROTOCOL.md, M2, measures how often they do.
 
-On the try-it page the model has answered every preset question before anyone presses it (`ops/prepare_answers.py`). The answers are kept in a file under the version of the binder and the settings, and their quotes are checked again when the file is read. A visitor never causes a model call.
+On the try-it page there are six questions to press and no free text. Their answers are the recorded ones from the measurement, committed in `demo/answers.json` (`ops/prepare_answers.py`), and shown letter by letter, with the Markdown signs of the document. The quotes are looked up in the documents again when the app starts. Pressing a button calls no model and no search service. Asking the binder live is not part of the web service.
 
 Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
 
