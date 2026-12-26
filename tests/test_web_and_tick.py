@@ -83,7 +83,7 @@ def installation(tmp_path):
 def test_first_start_kill_and_restart(installation):
     here = installation
     assert here.run("-m", "ops.prepare_synthetic").returncode == 0
-    assert here.start().json() == {"ok": True}
+    assert here.start().json() == {"ok": True, "commit": None}
     first = here.run("-m", "app.manage", "tick")
     assert first.returncode == 0 and "winters: ACTIVE" in first.stdout and "0 still waiting" in first.stdout
     here.kill()
