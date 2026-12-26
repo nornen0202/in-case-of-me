@@ -35,6 +35,8 @@ print("ready", flush=True)
 while not stop.is_set():
     assert manage.tick(engine, {"inbox": Inbox(engine)}) == 0
     print(time.time(), flush=True)
+    # SQLite's lock is not fair: a loop without any pause kept requests waiting for seconds.
+    time.sleep(0.01)
 """
 
 
