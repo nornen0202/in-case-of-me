@@ -111,24 +111,77 @@ def connected(monkeypatch):
     return services
 
 
-def test_only_the_first_tick_of_a_day_asks_again(tmp_path, connected, monkeypatch):
-    record, clock = RecordFile(tmp_path), SimulatedClock(T0)
-    for _ in range(30):  # hourly, from 9:00 on one day to 14:00 on the next
-        manage.ask_again(tmp_path, record, clock)
+def ticks(folder, clock, hours):
+    record = RecordFile(folder)
+    for _ in range(hours):
+        manage.ask_again(folder, record, clock)
         clock.advance(timedelta(hours=1))
+    file = folder / "rechecks.jsonl"
+    return [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
+
+
+def test_the_first_tick_after_one_o_clock_asks_and_the_others_of_the_day_do_not(tmp_path, connected):
+    clock = SimulatedClock(T0.replace(hour=0))
+    assert ticks(tmp_path, clock, 1) == [] and connected.calls == []
+    assert [d["date"] for d in ticks(tmp_path, clock, 24)] == ["2027-01-04"]  # to 0:00 on the next day
+    done = ticks(tmp_path, clock, 23)
+    assert [d["date"] for d in done] == ["2027-01-04", "2027-01-05"]
     assert connected.calls.count("openrouter") == 12
-    days = [json.loads(line) for line in (tmp_path / "rechecks.jsonl").read_text().splitlines()]
-    assert [d["date"] for d in days] == ["2027-01-04", "2027-01-05"]
-    assert record.read().recheck == days[-1]
+    last = RecordFile(tmp_path).read().recheck
+    assert last["answers"] == done[-1]["answers"] and last["at"] == "2027-01-05T01:00:00+00:00"
 
 
-def test_a_recheck_that_dies_is_not_repeated_the_same_day(tmp_path, connected, monkeypatch):
-    record, clock = RecordFile(tmp_path), SimulatedClock(T0)
-    monkeypatch.setattr(manage, "recheck", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
-    with pytest.raises(KeyboardInterrupt):
-        manage.ask_again(tmp_path, record, clock)
-    manage.ask_again(tmp_path, record, clock)
-    assert record.read().recheck == {"date": "2027-01-04", "answers": {}}
+def test_what_failed_is_asked_once_more_six_hours_later_and_only_that(tmp_path, connected):
+    limit = GatewayError("openrouter", "HTTP 429", 429)
+    connected.replies = {"water": limit, "funeral": limit}
+    clock = SimulatedClock(T0.replace(hour=1))
+    assert len(ticks(tmp_path, clock, 6)) == 1 and connected.calls.count("openrouter") == 6  # 1:00 to 6:00
+    del connected.replies["funeral"]
+    first, second = ticks(tmp_path, clock, 1)  # 7:00
+    assert connected.calls.count("openrouter") == 8 and set(second["answers"]) == {"water", "funeral"}
+    assert len(ticks(tmp_path, clock, 17)) == 2  # still failing, and left alone until the next day
+    (date, day), = RecordFile(tmp_path).rechecks()
+    assert date == "2027-01-04" and rc.in_words(day) == rc.in_words(RecordFile(tmp_path).read().recheck["answers"])
+    assert day["funeral"]["result"] == rc.SAME and day["water"]["result"] == "call failed"
+
+
+def test_a_bad_day_costs_twelve_model_calls_and_no_more(tmp_path, connected):
+    connected.replies = {b["id"]: GatewayError("openrouter", "HTTP 429", 429) for b in BUTTONS}
+    ticks(tmp_path, SimulatedClock(T0.replace(hour=0)), 24)
+    assert connected.calls.count("openrouter") == connected.calls.count("pinecone") == 12
+
+
+def test_a_recheck_that_dies_is_tried_once_more_and_not_at_every_tick(tmp_path, connected, monkeypatch):
+    record, clock, tried = RecordFile(tmp_path), SimulatedClock(T0), []
+
+    def dies(*args):
+        tried.append(clock.now().hour)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(manage, "recheck", dies)
+    for _ in range(14):
+        try:
+            manage.ask_again(tmp_path, record, clock)
+        except KeyboardInterrupt:
+            pass
+        clock.advance(timedelta(hours=1))
+    assert tried == [9, 15]
+    assert record.read().recheck["date"] == "2027-01-04" and record.read().recheck["answers"] == {}
+
+
+def test_a_record_of_the_version_before_counts_from_midnight(tmp_path, connected):
+    record = RecordFile(tmp_path)
+    record.update(recheck={"date": "2027-01-04", "answers": {b["id"]: {"result": "call failed"} for b in BUTTONS}})
+    clock = SimulatedClock(T0.replace(hour=1))
+    assert ticks(tmp_path, clock, 5) == []
+    assert len(ticks(tmp_path, clock, 1)) == 1 and connected.calls.count("openrouter") == 6
+
+
+def test_only_the_last_two_days_of_wake_ups_are_kept(tmp_path):
+    record = RecordFile(tmp_path)
+    for n in range(60):
+        record.add_wake_up({"at": n})
+    assert [w["at"] for w in record.wake_ups()] == list(range(12, 60))
 
 
 def test_without_both_connections_nothing_is_asked(tmp_path, connected, monkeypatch):

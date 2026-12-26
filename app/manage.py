@@ -12,13 +12,15 @@ import argparse
 import json
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app.record import RecordFile
+from app.record import RECHECKS, RecordFile
 from app.settings import Settings
+from app.sleep import read_clocks
 from binder.desk import Desk
 from binder.documents import split
-from binder.recheck import CALL_SECONDS, in_words, recheck
+from binder.recheck import CALL_SECONDS, in_words, not_checked, recheck
 from binder.sources import LocalFolder
 from core import ledger
 from core.clock import SystemClock
@@ -31,6 +33,9 @@ from gateway.anchors import PineconeAnchors
 from gateway.client import GatewaySettings, HttpGateway
 
 RETRY_AFTER_SECONDS = (2, 10, 30)
+# The daily recheck. Not at midnight, when the free model's daily count may just be changing.
+ASK_FROM_HOUR_UTC = 1
+ASK_ONCE_MORE_AFTER = timedelta(hours=6)
 DEMO = Path(__file__).parent.parent / "demo"
 
 
@@ -44,6 +49,7 @@ def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep, record: Recor
     """Advance every household and deliver what is waiting. Returns how many messages remain."""
     dispatcher, remaining = Dispatcher(engine, sinks), 0
     for household_id in engine.household_ids():
+        rows_before = _rows(engine, household_id)
         if engine.anchors:
             engine.anchors.wake_up(household_id)  # before the database is locked
         state, actions = engine.handle(household_id, Tick())
@@ -54,33 +60,53 @@ def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep, record: Recor
             sleep(seconds)
             report = dispatcher.run_once(household_id)
         remaining += report.failed
-        outside = engine.catch_up(household_id) if engine.anchors else "not used"
+        outside = engine.catch_up(household_id)
         held = "".join(f", held: {a.reason}" for a in actions if isinstance(a, Held))
         print(f"{household_id}: {state.phase.value}, {len(actions)} action(s), {report.failed} still waiting,"
               f" anchor {outside}{held}")
         if record:
-            with engine.store.reading() as db:
-                row = db.execute("SELECT max(seq) FROM ledger WHERE household_id = ?", (household_id,)).fetchone()[0]
-            record.update(run={"at": state.last_tick_at.isoformat(), "ledger_row": row, "anchor": outside})
+            rows = _rows(engine, household_id)
+            run = {"at": state.last_tick_at.isoformat(), "ledger_row": rows, "anchor": outside}
+            record.update(run=run | {"clocks": read_clocks()})
+            record.add_wake_up(run | {"new_rows": rows - rows_before, "held": bool(held)})
     return remaining
 
 
+def _rows(engine: Engine, household_id: str) -> int:
+    with engine.store.reading() as db:
+        return db.execute("SELECT max(seq) FROM ledger WHERE household_id = ?", (household_id,)).fetchone()[0]
+
+
 def ask_again(folder: Path, record: RecordFile, clock) -> None:
-    """The first tick of a day (UTC) asks the page's questions again (`binder/recheck.py`)."""
+    """Asks the page's questions again (`binder/recheck.py`): six a day, and once more what failed.
+
+    The first tick after 01:00 UTC asks all of them. The first tick at least six hours after
+    that asks those that could not be checked. Then nothing more until the next day.
+    """
     gateway = GatewaySettings.from_env()
-    today = f"{clock.now():%Y-%m-%d}"
     if not (gateway.url_template and {"pinecone", "openrouter"} <= set(gateway.connections)):
         return
-    if record.read().recheck.get("date") == today:
-        return
-    # Written first: if this dies on the way, it is not tried again before tomorrow.
-    record.update(recheck={"date": today, "answers": {}})
+    now, last = clock.now(), record.read().recheck
     chunks = [c for d in LocalFolder(DEMO / "binder").documents() for c in split(d)]
     desk = Desk(DEMO / "answers.json", chunks)
-    answers = recheck(desk, chunks, HttpGateway(gateway, timeout=CALL_SECONDS), clock.now)
-    record.update(recheck={"date": today, "answers": answers})
-    with (folder / "rechecks.jsonl").open("a", encoding="utf-8") as history:
-        history.write(json.dumps({"date": today, "answers": answers}) + "\n")
+    if last.get("date") != f"{now:%Y-%m-%d}":
+        if now.hour < ASK_FROM_HOUR_UTC:
+            return
+        last = {"date": f"{now:%Y-%m-%d}", "at": now.isoformat(), "answers": {}}
+        ids = list(desk.questions)
+    else:
+        began = datetime.fromisoformat(last["at"]) if "at" in last else (
+            datetime.fromisoformat(last["date"]).replace(tzinfo=timezone.utc))
+        ids = not_checked(desk.questions, last["answers"])
+        if last.get("again") or not ids or now < began + ASK_ONCE_MORE_AFTER:
+            return
+        last = last | {"again": now.isoformat()}
+    # Written first: if this dies on the way, the same questions are not asked at every tick.
+    record.update(recheck=last)
+    answers = recheck(desk, chunks, HttpGateway(gateway, timeout=CALL_SECONDS), clock.now, ids)
+    record.update(recheck=last | {"answers": last["answers"] | answers})
+    with (folder / RECHECKS).open("a", encoding="utf-8") as history:
+        history.write(json.dumps({"date": last["date"], "answers": answers}) + "\n")
     print(f"asked again: {in_words(answers)}")
 
 

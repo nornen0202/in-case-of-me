@@ -2,7 +2,8 @@
 
 The page goes on showing the recorded answers. This only finds out whether the model would still
 point to the same line. Each question gets one search and one model call, without another try
-and without the fallback, and everything stops after a minute.
+and without the fallback, and everything stops after a minute. Questions that could not be
+checked are asked once more, hours later (`app.manage.ask_again`).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from binder.answer import NOT_FOUND, Answer, Verdict, normalize
@@ -34,10 +35,13 @@ class _NoFallback:
         return Answer(NOT_FOUND, (), Verdict.QUOTE_REJECTED)
 
 
-def recheck(desk: Desk, chunks: list[Chunk], gateway: Gateway, now: Callable[[], datetime]) -> dict[str, dict]:
+def recheck(
+    desk: Desk, chunks: list[Chunk], gateway: Gateway, now: Callable[[], datetime], ids: Iterable[str] | None = None
+) -> dict[str, dict]:
     """By the button's id: what came out, when, how long it took and which model replied."""
-    if len(desk.questions) > MOST_CALLS:
-        raise ValueError(f"at most {MOST_CALLS} questions a day")
+    ids = list(desk.questions if ids is None else ids)
+    if len(ids) > MOST_CALLS:
+        raise ValueError(f"at most {MOST_CALLS} questions at a time")
     ends = time.monotonic() + SECONDS
     done: dict[str, dict] = {}
 
@@ -58,13 +62,13 @@ def recheck(desk: Desk, chunks: list[Chunk], gateway: Gateway, now: Callable[[],
 
     # Side by side, because one answer alone can take most of the minute. The threads do not
     # keep the process alive if a reply never comes.
-    threads = [threading.Thread(target=ask, args=(id,), daemon=True) for id in desk.questions]
+    threads = [threading.Thread(target=ask, args=(id,), daemon=True) for id in ids]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(max(0.0, ends - time.monotonic()))
     late = {"result": "not finished in time", "at": now().isoformat(timespec="seconds"), "calls": 1}
-    return {id: dict(done.get(id, late)) for id in desk.questions}
+    return {id: dict(done.get(id, late)) for id in ids}
 
 
 def _compare(recorded: Answer, answer: Answer) -> str:
@@ -76,6 +80,10 @@ def _compare(recorded: Answer, answer: Answer) -> str:
         return "answered this time"
     quotes = [[(c.document, normalize(c.quote)) for c in a.citations] for a in (recorded, answer)]
     return SAME if quotes[0] == quotes[1] else "another quote"
+
+
+def not_checked(ids: Iterable[str], results: dict[str, dict]) -> list[str]:
+    return [id for id in ids if results.get(id, {}).get("result", NOT_CHECKED[0]) in NOT_CHECKED]
 
 
 def in_words(results: dict[str, dict]) -> str:
