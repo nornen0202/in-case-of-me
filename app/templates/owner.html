@@ -1,18 +1,22 @@
 {% extends "base.html" %}
 {% import "_parts.html" as parts with context %}
 {% block title %}Check in{% endblock %}
+{% block page %}letterhead{% endblock %}
+{% block nav %}{% endblock %}
 {% block main %}
+<section class="sheet {{ state.phase.value }}">
 <h1>Hi {{ profile.owner_name }}</h1>
 {% if done %}
-<p role="status"><strong>Got it. You are checked in.</strong> The next check-in is on {{ state.cycle_ends_at | moment }} UTC.</p>
+<p class="lead" role="status"><strong>Got it. You are checked in.</strong> The next check-in is on {{ state.cycle_ends_at | moment }} UTC.</p>
 {% else %}
-<p>{{ phase_text[state.phase] }}.</p>
+<p class="lead">{{ phase_text[state.phase] }}.</p>
 {% if state.phase.value == "RELEASED" %}
 <p>Your family has been given the binder. Checking in closes it and tells them you are all right.</p>
 {% endif %}
 <p>Opening this page does not count. Please press the button.</p>
 {% endif %}
-<form method="post" action="/o/{{ token }}">{{ parts.request_id() }}<button>I'm here</button></form>
+<form method="post" action="/o/{{ token }}">{{ parts.request_id() }}<button class="big">I’m here</button></form>
+</section>
 <h2>Your messages</h2>
 {{ parts.inbox(letters) }}
 {% endblock %}

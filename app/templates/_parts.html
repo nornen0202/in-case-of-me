@@ -1,14 +1,93 @@
 {% macro request_id() %}<input type="hidden" name="request_id" value="{{ new_request_id() }}">{% endmacro %}
 
-{% macro inbox(letters, id="inbox") %}
-<ul class="messages" id="{{ id }}">
-{% for m in letters %}
-  <li>
-    <p class="meta">{{ m.at | moment }} UTC</p>
-    <p><strong>{{ m.subject }}</strong><br>{{ m.body }}</p>
-  </li>
-{% else %}
-  <li>No messages.</li>
-{% endfor %}
+{% macro letter(m) %}
+<li class="letter">
+  <p class="meta">{{ m.at | moment }} UTC</p>
+  <p class="subject">{{ m.subject }}</p>
+  <p>{{ m.body }}</p>
+</li>
+{% endmacro %}
+
+{% macro inbox(letters, id="inbox", open=3) %}
+<ul class="letters" id="{{ id }}">
+{% for m in letters[:open] %}{{ letter(m) }}{% else %}<li class="none">No messages.</li>{% endfor %}
 </ul>
+{% if letters | length > open %}
+<details class="older">
+  <summary>{{ letters | length - open }} earlier</summary>
+  <ul class="letters">{% for m in letters[open:] %}{{ letter(m) }}{% endfor %}</ul>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% set stage_words = {"ACTIVE": "Checking in", "ALERTING": "Alerts", "AWAITING_CONFIRMATION": "Asking the contact", "PAUSED": "Paused", "RELEASED": "Open"} %}
+{% macro stage(phase) %}{% if phase %}<span class="stage {{ phase }}">{{ stage_words[phase] }}</span>{% endif %}{% endmacro %}
+
+{# Rows of (app.proof.Row, a note or None), newest first. #}
+{% macro ledger(rows, id) %}
+<ol class="ledger" id="{{ id }}" reversed>
+{% for row, note in rows %}
+  <li{% if row.kind == "AnchorHold" %} class="held"{% endif %}>
+    <span class="seq"><span class="unseen">Row </span>{{ row.seq }}</span>
+    <span class="when"><time datetime="{{ row.at.isoformat() }}">{{ row.at.strftime("%b") }} {{ row.at.day }}, {{ row.at | clock }}</time></span>
+    <span class="what">
+      {{ row.words }}{% if row.missed %}. Missed in a row: {{ row.missed }}{% endif %}{% if row.reason %}. Reason: {{ row.reason }}{% endif %}
+      {% if note %}<em>No change: {{ note }}.</em>{% endif %}
+      <span class="kind">{{ row.kind }}{% if row.round is not none %}, round {{ row.round }}{% endif %}{% if row.epoch %}, epoch {{ row.epoch }}{% endif %}</span>
+    </span>
+    <span class="tag">{{ stage(row.phase) }}</span>
+    <span class="hash"><span class="unseen">Hash </span>{{ row.hash }}</span>
+  </li>
+{% endfor %}
+</ol>
+{% endmacro %}
+
+{# The binder: preset questions, the recorded answer, the tabs and the opened paper. #}
+{% macro binder(base) %}
+<div class="binder">
+<section class="ask" aria-labelledby="ask">
+  <h2 id="ask">Ask the binder</h2>
+  <form method="get" action="{{ base }}" class="chips">
+  {% for id, text in questions.items() %}
+    <button name="question" value="{{ id }}" class="chip"{% if id == asked %} aria-current="true"{% endif %}>{{ text }}</button>
+  {% endfor %}
+  </form>
+  {% if reply %}
+  <div class="sheet answer-card" id="answer" role="status" data-verdict="{{ reply.answer.verdict.value }}">
+    <div>
+    <h3>{{ reply.question }}</h3>
+    <p class="answer">{{ reply.answer.text }}</p>
+    </div>
+    {% if reply.answer.citations %}<div class="evidence">
+    {% for source in reply.answer.citations %}
+    <blockquote><div class="quote">{{ source.quote | drawn }}</div>
+      <footer class="meta">From <a href="{{ base }}?document={{ source.document }}&amp;question={{ asked }}#quote">{{ source.title }}</a></footer>
+    </blockquote>
+    <p><a class="button plain" href="{{ base }}?document={{ source.document }}&amp;question={{ asked }}#quote">See it in the paper</a></p>
+    {% endfor %}
+    </div>{% endif %}
+    <div class="origin">
+    <p class="note">Prepared beforehand: a language model ({{ reply.written_by }}) read the passages that a search found and answered this.{% if reply.answer.citations %} Plain code then found the quote word for word in the document.{% endif %}</p>
+    {% if rechecked %}<p class="note" id="rechecked">{{ rechecked }}</p>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+<nav class="shelf" aria-label="All papers">
+  <h2>All papers</h2>
+  {% for tab, documents in shelves %}
+  <section class="tab-group">
+    <h3 class="index-tab">{{ tab }}</h3>
+    <ul>
+    {% for d in documents %}<li><a href="{{ base }}?document={{ d.name }}#paper"{% if opened and opened.name == d.name %} aria-current="true"{% endif %}>{{ d.title }}</a></li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</nav>
+{% if opened %}
+<article class="sheet paper" id="paper" tabindex="-1">{{ drawn }}</article>
+{% else %}
+<div class="paper-none"><p>Pick a paper from the tabs, or press a question above.</p></div>
+{% endif %}
+</div>
 {% endmacro %}

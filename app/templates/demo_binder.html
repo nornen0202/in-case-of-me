@@ -1,34 +1,9 @@
 {% extends "base.html" %}
-{% block title %}The Winters' binder{% endblock %}
+{% import "_parts.html" as parts with context %}
+{% block title %}{% if opened %}{{ opened.title }}{% else %}The Winters’ binder{% endif %}{% endblock %}
+{% block page %}reading{% endblock %}
+{% block banner %}<p class="banner">You are reading as Daniel. Every paper is made up. <a href="/demo">Back to the story</a></p>{% endblock %}
 {% block main %}
-<p><a href="/demo">Back to the demo</a></p>
-<h1>Evelyn's family binder</h1>
-<section>
-  <h2>Ask the binder</h2>
-  <form method="get" action="/demo/binder" class="stack">
-  {% for id, text in questions.items() %}
-    <button name="question" value="{{ id }}" class="plain"{% if id == asked %} aria-current="true"{% endif %}>{{ text }}</button>
-  {% endfor %}
-  </form>
-  {% if reply %}
-  <div class="status" id="answer" role="status" data-verdict="{{ reply.answer.verdict.value }}">
-    <h3>{{ reply.question }}</h3>
-    <p class="answer">{{ reply.answer.text }}</p>
-    {% for source in reply.answer.citations %}
-    <blockquote><p class="quote">{{ source.quote }}</p>
-      <footer class="meta">From <a href="/demo/binder?document={{ source.document }}">{{ source.title }}</a></footer>
-    </blockquote>
-    {% endfor %}
-    <p class="note">Prepared beforehand: a language model ({{ reply.written_by }}) read the passages that a search found and answered this.{% if reply.answer.citations %} Plain code then found the quote word for word in the document.{% endif %}</p>
-    {% if rechecked %}<p class="note" id="rechecked">{{ rechecked }}</p>{% endif %}
-  </div>
-  {% endif %}
-</section>
-<section>
-  <h2>All documents</h2>
-  <ul>
-  {% for d in documents %}<li><a href="/demo/binder?document={{ d.name }}">{{ d.title }}</a></li>{% endfor %}
-  </ul>
-  {% if opened %}<article><pre>{{ opened.text }}</pre></article>{% endif %}
-</section>
+<h1>{{ profile.owner_name }}’s family binder</h1>
+{{ parts.binder("/demo/binder") }}
 {% endblock %}

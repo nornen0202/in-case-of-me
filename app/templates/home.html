@@ -1,15 +1,45 @@
 {% extends "base.html" %}
+{% block page %}home{% endblock %}
 {% block main %}
-<h1>In Case of Me</h1>
-<p>A small agent that sleeps almost all the time. It wakes for a few seconds every hour to check, and asks once a week if you are still here.
-If you stop answering, and the person you trust confirms it, it opens your family binder to your family.</p>
-<p><a class="button" href="/demo">Try it with a made-up family</a></p>
+<div class="hero">
+  <div>
+    <h1>A family binder that opens only when you can’t</h1>
+    <p class="lead">Once a week, In Case of Me asks if you are still here. If you stop answering, and the person you trust confirms it, it opens your binder to your family.</p>
+    <p class="actions"><a class="button" href="/demo">Try it with a made-up family</a> <a class="quiet" href="/proof">See the proof</a></p>
+  </div>
+  <div class="cover{% if state and state.phase.value == "RELEASED" %} open{% endif %}" aria-hidden="true">
+    <div class="label"><span>In case of me</span><span class="hand">Evelyn</span></div>
+    <div class="strap"></div>
+  </div>
+</div>
 {% if last.run %}
-<h2>The last time it woke up</h2>
-<p>{{ last.woke_at | moment }} UTC. Row {{ last.run.ledger_row }} of the ledger, and {{ last.anchor_text }}.</p>
-{% if last.recheck %}
-<p>Once a day it also asks a model the questions of the try-it page again. On {{ last.recheck.date }}: {{ rechecked or "nothing finished" }}.</p>
+<section class="alive" id="alive" aria-labelledby="alive-title">
+  <h2 id="alive-title">It is asleep almost all the time</h2>
+  <p>
+    {%- if nap and nap.just_woke_after %}<strong id="woken">It was asleep for {{ nap.just_woke_after | duration }} until a visit woke it up just now.</strong> {% endif -%}
+    It last checked at <time datetime="{{ last.woke_at.isoformat() }}">{{ last.woke_at | clock }} UTC</time> on {{ last.woke_at.strftime("%B") }} {{ last.woke_at.day }}, and checks again at <time datetime="{{ next_wake.isoformat() }}" data-countdown>{{ next_wake | clock }} UTC</time>. Its ledger has {{ last.run.ledger_row }} rows, and {{ last.anchor_text }}.</p>
+  {% if last.recheck %}
+  <p class="note">Once a day it also asks a model the questions of the try-it page again. On {{ last.recheck.date }}: {{ rechecked or "nothing finished" }}.</p>
+  {% endif %}
+</section>
 {% endif %}
-<p class="note">This is a made-up household on the real clock.</p>
-{% endif %}
+<section aria-labelledby="how">
+  <h2 id="how">How it gets from “Are you there?” to an open binder</h2>
+  <ol class="path">
+    <li class="ACTIVE"><h3>Every week, one question</h3><p>“Are you there?” One press on “I’m here” answers it.</p></li>
+    <li class="ALERTING"><h3>Three weeks of silence</h3><p>It writes to you every 12 hours, for 72 hours. One press still stops everything.</p></li>
+    <li class="AWAITING_CONFIRMATION"><h3>One person you trust</h3><p>It asks them to reach you first. Without their word, the binder stays closed.</p></li>
+    <li class="RELEASED"><h3>The binder opens</h3><p>Your family reads the papers and finds answers. If you come back, it closes.</p></li>
+  </ol>
+</section>
+<section class="two">
+  <div>
+    <h2>No model decides</h2>
+    <p>Fixed rules open and close the binder. A language model only helped to find answers in the papers, and each of its answers stands next to the exact sentence it came from.</p>
+  </div>
+  <div>
+    <h2>Turning back time does not open it</h2>
+    <p>Its computer can be put back to an earlier day. That would erase an “I’m here”. So the end of its ledger is also kept somewhere else, and if the two do not fit, everything starts again from zero. <a href="/proof#ledger-title">We tried it on December 26</a>.</p>
+  </div>
+</section>
 {% endblock %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
+{% block title %}The proof{% endblock %}
+{% block page %}proof{% endblock %}
+{% block main %}
+<h1>The proof</h1>
+<p class="lead">One made-up household runs here on the real clock. This page shows its own records, read from the Sprite’s disk just now.</p>
+{% if state and last.run %}
+<dl class="facts sheet {{ state.phase.value }}">
+  <div><dt>Stage</dt><dd>{{ parts.stage(state.phase.value) }}</dd></div>
+  <div><dt>Last check</dt><dd><time datetime="{{ last.woke_at.isoformat() }}">{{ last.woke_at | moment }} UTC</time></dd></div>
+  <div><dt>Next check</dt><dd><time datetime="{{ next_wake.isoformat() }}" data-countdown>{{ next_wake | clock }} UTC</time></dd></div>
+  <div><dt>Copy outside</dt><dd>{{ "Fits the ledger" if last.run.anchor == "same" else "Needs attention" }}</dd></div>
+  <div><dt>Ledger</dt><dd>{{ check.entries }} rows, {{ "chain intact" if check.ok else "chain broken at row %d" % check.broken_at }}</dd></div>
+  <div><dt>Version</dt><dd><code>{{ commit or "local" }}</code></dd></div>
+</dl>
+{% if nap %}
+<p id="asleep">{% if nap.just_woke_after %}<strong>The Sprite was asleep for {{ nap.just_woke_after | duration }} until a visit woke it up just now.</strong> {% endif %}Since it last started, {{ nap.total | duration }} ago, it was asleep {{ (100 * nap.asleep / nap.total) | round(1, "floor") }}% of the time.</p>
+{% endif %}
+
+<section aria-labelledby="wakes">
+  <h2 id="wakes">When it woke up</h2>
+  <p>A schedule wakes it every hour. It looks at the time, compares its ledger with the copy outside, and falls asleep again. A taller mark means that it wrote something down.</p>
+  {% if wake_ups %}
+  <ol class="beats" aria-hidden="true">{% for w in wake_ups %}<li class="{{ "ok" if w.anchor == "same" else "off" }}{% if w.new_rows %} wrote{% endif %}{% if w.held %} held{% endif %}"></li>{% endfor %}</ol>
+  <details>
+    <summary>Show these as a table</summary>
+    <div class="scroll" tabindex="0" role="region" aria-label="Wake-ups"><table>
+    <thead><tr><th>Woke up, UTC</th><th>New rows</th><th>Copy outside</th></tr></thead>
+    <tbody>{% for w in wake_ups | reverse %}<tr><td>{{ w.at[:16] | replace("T", " ") }}</td><td>{{ w.new_rows }}{% if w.held %}, started again{% endif %}</td><td>{{ "Fits" if w.anchor == "same" else anchor_text[w.anchor] | capitalize }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% else %}<p class="note">The list starts with the next wake-up.</p>{% endif %}
+</section>
+
+<section aria-labelledby="ledger-title">
+  <h2 id="ledger-title">The ledger</h2>
+  <p>Every change gets a row, with a fingerprint of the row before it. {% if check.ok %}The whole chain was checked for this visit, and it holds.{% else %}The chain does not hold at row {{ check.broken_at }}.{% endif %} Names, links and message texts are left out here.</p>
+  {% if rows | selectattr("our_restore") | list %}
+  <aside class="sheet ALERTING" id="our-restore">
+    <h3>What the red row is</h3>
+    <p>On December 26 we put this Sprite back to a copy that was half a minute old. In between, Evelyn had pressed “I’m here”, so her answer was gone from the disk. But the copy outside still knew about it. At the next check the two did not fit, and the app started again from zero instead of going on.</p>
+  </aside>
+  {% endif %}
+  {% set ns = namespace(rows=[]) %}{% for row in rows %}{% set ns.rows = ns.rows + [(row, None)] %}{% endfor %}
+  {{ parts.ledger(ns.rows, "ledger") }}
+</section>
+{% if days %}
+<section aria-labelledby="days">
+  <h2 id="days">The same six questions, once a day</h2>
+  <p>The try-it page shows recorded answers. Once a day the app asks the model again and notes whether it still points to the same sentence.</p>
+  <table class="days"><thead><tr><th>Day</th><th>Compared with the recorded answers</th></tr></thead>
+  <tbody>{% for date, words in days %}<tr><td><time>{{ date }}</time></td><td>{{ words or "nothing finished" }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+{% else %}
+<p>It has not woken up yet. The records appear here after its first check.</p>
+{% endif %}
+
+<section aria-labelledby="measured">
+  <h2 id="measured">What we measured</h2>
+  <div class="two">
+  <div>
+    <h3>Putting the disk back to an earlier day</h3>
+    <p>{{ "{:,}".format(measured.schedules) }} simulated half-years, {{ "{:,}".format(measured.restores) }} restores.</p>
+    <table><thead><tr><th></th><th>Without the copy outside</th><th>With it</th></tr></thead><tbody>
+      <tr><th>Opened against the rules</th><td>{{ measured.without_released }}</td><td>{{ measured.against_the_rules }}</td></tr>
+      <tr><th>Shown while it should be closed</th><td>{{ "{:,}".format(measured.without_shown) }}</td><td>{{ measured.shown_while_closed }}</td></tr>
+      <tr><th>Messages sent twice</th><td>0</td><td>{{ measured.duplicates }}</td></tr>
+    </tbody></table>
+    <p class="note">Known limit: {{ measured.known_limit }} opening, counted apart. The lost answer had never reached the copy outside, so nothing anywhere remembered it.</p>
+  </div>
+  <div>
+    <h3>Answers from the binder</h3>
+    <p>26 questions the method had not seen before, asked once.</p>
+    <table><thead><tr><th></th><th>Result</th></tr></thead><tbody>
+      <tr><th>Answer is in the binder</th><td>{{ measured.correct }} of {{ measured.answerable }} correct</td></tr>
+      <tr><th>Answer is not in the binder</th><td>{{ measured.refused }} of {{ measured.unanswerable }} refused</td></tr>
+    </tbody></table>
+    <p class="note">Of the other {{ measured.answerable - measured.correct }}, {{ measured.wrong }} was answered wrongly and {{ measured.wrongly_refused }} were refused although the answer was there. The binder is made up, and so were the questions.</p>
+  </div>
+  </div>
+  {% if repository %}<p><a href="{{ repository }}">The code, the protocol and the raw results</a></p>{% endif %}
+</section>
+{% endblock %}

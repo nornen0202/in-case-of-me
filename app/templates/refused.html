@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Not here{% endblock %}
+{% block page %}letterhead{% endblock %}
+{% block main %}
+<section class="sheet">
+{% if status == 409 %}
+<h1>This copy of the story has ended</h1>
+<p class="lead">It is deleted after 30 minutes without use.</p>
+<p><a class="button" href="/demo">Start a new one</a></p>
+{% elif status == 403 %}
+<h1>The binder is closed</h1>
+<p class="lead">Daniel can read it only after Ruth has confirmed that Evelyn cannot answer.</p>
+<p><a class="button" href="/demo">Back to the story</a></p>
+{% elif status == 404 %}
+<h1>There is nothing at this address</h1>
+<p class="lead">If you followed a link to the family binder, it has been closed again, and that link has ended.</p>
+{% else %}
+<h1>That did not work</h1>
+<p class="lead">Nothing has changed. Please go back and try again.</p>
+{% endif %}
+</section>
+{% endblock %}

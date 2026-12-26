@@ -1,63 +1,75 @@
 {% extends "base.html" %}
 {% import "_parts.html" as parts with context %}
 {% block title %}Try it: the Winters{% endblock %}
+{% block page %}try{% endblock %}
 {% macro act(action, label, class="") %}
 <form method="post" action="/demo/act">
 {{ parts.request_id() }}
 <input type="hidden" name="episode" value="{{ view.state.episode }}">
 <button name="action" value="{{ action }}" class="{{ class }}">{{ label }}</button></form>
 {% endmacro %}
+{% macro skip(days, label) %}<button name="days" value="{{ days }}"{% if story.days != days %} class="plain"{% endif %}>{{ label }}</button>{% endmacro %}
+{% block banner %}<p class="banner">Everyone here is made up. Messages are only shown on this page. <strong>Nothing is sent to anyone.</strong></p>{% endblock %}
 {% block main %}
+{% set phase = view.state.phase.value %}
 <h1>The Winters</h1>
-<p>Evelyn keeps a family binder. Ruth, her sister, is the person she trusts. Daniel is her husband.
-They are made up. <strong>Messages on this page are only shown here. Nothing is sent to anyone.</strong></p>
+<p class="lead">Evelyn keeps a family binder. What happens to it when she stops answering? Move the clock and see.</p>
 
-<section class="status">
-  <p class="meta">Pretend clock: {{ view.now | moment }} · day {{ (view.now - view.started_at).days }}</p>
-  <h2 id="phase" data-phase="{{ view.state.phase.value }}">{{ phase_text[view.state.phase] }}</h2>
-  <p>Missed check-ins in a row: {{ view.state.missed }} of 3</p>
-  <form method="post" action="/demo/skip" class="row">
-    {{ parts.request_id() }}
-    <button name="days" value="21">Skip 3 weeks</button>
-    <button name="days" value="7">Skip 1 week</button>
-    <button name="days" value="3">Skip 3 days</button>
-  </form>
-  <form method="post" action="/demo/restart"><button class="plain">Start over</button></form>
-  <p class="note">This is your own copy. It is deleted after 30 minutes without use.</p>
-</section>
-
-{% if view.state.phase.value == "RELEASED" %}
-<section class="status">
-  <h2>Daniel can open the binder</h2>
-  <p><a class="button" href="/demo/binder">Open the binder as Daniel</a></p>
-</section>
-{% endif %}
-
-<div class="columns">
-<section>
-  <h2>Evelyn's inbox</h2>
-  {{ act("check_in", "I'm here") }}
-  {{ parts.inbox(view.inboxes.owner, "inbox-owner") }}
-</section>
-<section>
-  <h2>Ruth's inbox</h2>
-  <p>Try answering early: before the three days of alerts are over, her answer is written down and changes nothing.</p>
-  {{ act("deny", "Evelyn is fine") }}
-  {{ act("confirm", "Evelyn cannot answer", "serious") }}
-  {{ parts.inbox(view.inboxes.contact, "inbox-contact") }}
-</section>
-<section>
-  <h2>Daniel's inbox</h2>
-  {{ parts.inbox(view.inboxes.daniel, "inbox-daniel") }}
-</section>
-<section>
-  <h2>What was written down</h2>
-  <ol class="messages" id="history" reversed>
-  {% for e in view.history[:12] %}
-    <li><span class="meta">{{ e.at[:16] | replace("T", " ") }}</span> {{ e.kind }} → {{ e.data.phase }}
-    {% for a in e.data.actions if a.type == "Ignored" %}<br><em>No change: {{ a.reason }}.</em>{% endfor %}</li>
+<section class="story" aria-labelledby="phase">
+  <ol class="tabs" aria-label="Stages">
+  {% for name, label in [("ACTIVE", "Weekly check-in"), ("ALERTING", "Alerts to Evelyn"), ("AWAITING_CONFIRMATION", "Asking Ruth"), ("RELEASED", "Open to Daniel")] %}
+    <li class="{{ name }}"{% if name == phase or (phase == "PAUSED" and name == "ACTIVE") %} aria-current="step"{% endif %}>{{ label }}</li>
   {% endfor %}
   </ol>
+  <div class="sheet {{ phase }}">
+    <div class="now">
+      <p class="clock"><span>{{ view.now | moment }}</span> <span>day {{ (view.now - view.started_at).days }}</span></p>
+      <h2 id="phase" data-phase="{{ phase }}">{{ phase_text[view.state.phase] }}</h2>
+      <p id="happened">{{ story.happened }}</p>
+      <p class="missed"><span class="boxes" aria-hidden="true">{% for n in range(3) %}<i{% if n < view.state.missed %} class="full"{% endif %}></i>{% endfor %}</span> Missed check-ins in a row: {{ view.state.missed }} of 3</p>
+    </div>
+    <div class="next">
+      <h3>Try this next</h3>
+      <p id="next">{{ story.next }}</p>
+      {% if phase == "RELEASED" %}<p><a class="button" href="/demo/binder">Open the binder as Daniel</a></p>{% endif %}
+      {% if phase == "AWAITING_CONFIRMATION" %}<p><a class="button" href="#ruth">Go to Ruth</a></p>{% endif %}
+      <form method="post" action="/demo/skip" class="row">
+        {{ parts.request_id() }}
+        {% for days, label in [(21, "Skip 3 weeks"), (7, "Skip 1 week"), (3, "Skip 3 days")] if days == story.days %}{{ skip(days, label) }}{% endfor %}
+        {% for days, label in [(21, "Skip 3 weeks"), (7, "Skip 1 week"), (3, "Skip 3 days")] if days != story.days %}{{ skip(days, label) }}{% endfor %}
+      </form>
+    </div>
+  </div>
+</section>
+
+<div class="people">
+<section class="person" id="evelyn">
+  <header><span class="initial" aria-hidden="true">E</span><div><h2>Evelyn</h2><p>Keeps the binder. She can stop everything at any time.</p></div></header>
+  {{ act("check_in", "I’m here") }}
+  <h3>Her inbox</h3>
+  {{ parts.inbox(view.inboxes.owner, "inbox-owner", 1) }}
+</section>
+<section class="person" id="ruth">
+  <header><span class="initial" aria-hidden="true">R</span><div><h2>Ruth</h2><p>Her sister, and the one person who can confirm. Before the 72 hours are over, her answer changes nothing.</p></div></header>
+  <div class="row">
+  {{ act("deny", "Evelyn is fine", "plain") }}
+  {{ act("confirm", "Evelyn cannot answer", "serious") }}
+  </div>
+  <h3>Her inbox</h3>
+  {{ parts.inbox(view.inboxes.contact, "inbox-contact", 1) }}
+</section>
+<section class="person" id="daniel">
+  <header><span class="initial" aria-hidden="true">D</span><div><h2>Daniel</h2><p>Her husband. The binder is for him, and he cannot open it by himself.</p></div></header>
+  {% if phase == "RELEASED" %}<p><a class="button" href="/demo/binder">Open the binder</a></p>{% else %}<p class="locked">The binder is closed.</p>{% endif %}
+  <h3>His inbox</h3>
+  {{ parts.inbox(view.inboxes.daniel, "inbox-daniel", 1) }}
 </section>
 </div>
+
+<section aria-labelledby="written">
+  <h2 id="written">What was written down</h2>
+  <p>Every step goes into a ledger. Each row carries a fingerprint of the row before it, so nothing can be changed later without a trace.</p>
+  {{ parts.ledger(rows, "history") }}
+</section>
+<form method="post" action="/demo/restart" class="over"><p>This is your own copy. It is deleted after 30 minutes without use.</p><button class="plain">Start over</button></form>
 {% endblock %}

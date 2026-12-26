@@ -10,6 +10,7 @@ from pathlib import Path
 class Settings:
     data_dir: Path = Path("data")
     base_url: str = "http://127.0.0.1:8080"
+    repository: str = ""  # shown on the proof page once there is a public one
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -20,6 +21,7 @@ class Settings:
         return cls(
             directory,
             (env.get("ICM_BASE_URL") or cls.base_url).rstrip("/"),
+            env.get("ICM_REPOSITORY_URL") or "",
         )
 
     @property

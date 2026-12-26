@@ -45,7 +45,7 @@ def tokens(path, disposable):
 
 def walk_through_the_demo(client):
     """Presses everything a visitor can press. Returns all replies."""
-    seen = [client.get(p) for p in ("/", "/healthz", "/demo", "/static/style.css")]
+    seen = [client.get(p) for p in ("/", "/proof", "/healthz", "/demo", "/static/style.css", "/static/countdown.js", "/static/binder.svg")]
 
     def press(path, **data):
         page = client.get("/demo").text
@@ -102,7 +102,7 @@ def test_there_are_no_other_addresses(released):
     _, app = released
     known = {(m, r.path) for r in app.routes for m in (getattr(r, "methods", None) or {"MOUNT"})}
     assert known - {("HEAD", p) for _, p in known} == {
-        ("GET", "/"), ("GET", "/healthz"), ("MOUNT", "/static"),
+        ("GET", "/"), ("GET", "/proof"), ("GET", "/healthz"), ("MOUNT", "/static"),
         ("GET", "/demo"), ("POST", "/demo/skip"), ("POST", "/demo/act"), ("POST", "/demo/restart"), ("GET", "/demo/binder"),
         ("GET", "/o/{token}"), ("POST", "/o/{token}"), ("GET", "/c/{token}"), ("POST", "/c/{token}"),
         ("GET", "/i/{token}"), ("GET", "/f/{token}"),

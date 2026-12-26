@@ -4,11 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}In Case of Me{% endblock %}</title>
+  <meta name="theme-color" content="#1d5c4a">
+  {% block head %}{% endblock %}
+  <link rel="icon" href="/static/binder.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/literata.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-<main>
+<body class="{% block page %}{% endblock %}">
+<a class="skip" href="#main">Go to the content</a>
+<header class="top">
+  <a class="brand" href="/">In Case of Me</a>
+  {% block nav %}<nav aria-label="Pages">
+    <a href="/demo"{% if request.url.path.startswith("/demo") %} aria-current="page"{% endif %}>Try it</a>
+    <a href="/proof"{% if request.url.path == "/proof" %} aria-current="page"{% endif %}>The proof</a>
+  </nav>{% endblock %}
+</header>
+{% block banner %}{% endblock %}
+<main id="main">
 {% block main %}{% endblock %}
 </main>
+<footer class="foot">{% block foot %}<p>Everyone here is made up: Evelyn, Ruth, Daniel and every paper in the binder.</p>{% endblock %}</footer>
+<script src="/static/countdown.js" defer></script>
 </body>
 </html>

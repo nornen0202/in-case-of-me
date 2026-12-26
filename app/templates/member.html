@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% import "_parts.html" as parts with context %}
 {% block title %}Your messages{% endblock %}
+{% block page %}letterhead{% endblock %}
+{% block nav %}{% endblock %}
 {% block main %}
+<section class="sheet {{ state.phase.value if binder_token else "ACTIVE" }}">
 <h1>Messages for you</h1>
 {% if binder_token %}
-<p><a class="button" href="/f/{{ binder_token }}">Open {{ profile.owner_name }}'s family binder</a></p>
+<p><a class="button big" href="/f/{{ binder_token }}">Open {{ profile.owner_name }}’s family binder</a></p>
 {% else %}
-<p>{{ profile.owner_name }}'s family binder is closed.</p>
+<p class="lead">{{ profile.owner_name }}’s family binder is closed.</p>
 {% endif %}
+</section>
 {{ parts.inbox(letters) }}
 {% endblock %}

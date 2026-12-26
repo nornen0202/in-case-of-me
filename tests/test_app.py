@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app import manage
 from app.main import create_app
+from app.paper import draw
 from app.record import RecordFile
 from app.settings import Settings
 from binder.documents import split
@@ -21,6 +22,7 @@ from binder.desk import Desk
 from binder.model import FreeModel
 from binder.search import PineconeSearch, WordSearch
 from binder.sources import LocalFolder
+from core import anchor, ledger
 from core.clock import SimulatedClock
 from core.engine import Engine
 from core.machine import ContactConfirm, Phase
@@ -400,6 +402,48 @@ def test_the_family_reads_only_while_the_anchor_fits(anchored):
     assert home.engine.catch_up("winters") == "same"
 
 
+def test_every_request_for_the_binder_passes_the_same_gate(anchored):
+    home = anchored
+    home.pass_days(24)
+    press(home.client, f"/c/{home.token('contact')}", answer="cannot_answer", episode=home.state().episode)
+    link, name, button = f"/f/{home.token('daniel')}", "07-utilities-and-house.md", BUTTONS[0]
+    ways = {"": "First things to do", f"?document={name}": "Main water shut-off", f"?question={button['id']}": button["answer"]}
+    for way, content in ways.items():
+        assert content in unescape(home.client.get(link + way).text), way
+    assert home.client.get(f"{link}?document=../../eval/questions.json").status_code == 404
+    assert home.client.get(f"{link}?question=anything").status_code == 404
+    home.outside.works = False
+    for way, content in ways.items():
+        blocked = home.client.get(link + way)
+        assert blocked.status_code == 503 and content not in unescape(blocked.text), way
+        assert '<meta http-equiv="refresh" content="15">' in blocked.text and blocked.headers["retry-after"] == "15"
+    # Without the connection at all, the same.
+    alone = TestClient(create_app(home.settings, clock=home.clock), follow_redirects=False)
+    for way, content in ways.items():
+        blocked = alone.get(link + way)
+        assert blocked.status_code == 503 and content not in unescape(blocked.text), way
+    home.outside.works = True
+    press(home.client, f"/o/{home.token('owner')}")
+    assert {home.client.get(link + way).status_code for way in ways} == {404}
+
+
+def test_a_binder_that_is_open_on_both_sides_after_a_restore_is_shown_at_once(anchored):
+    home = anchored
+    home.pass_days(24)
+    press(home.client, f"/c/{home.token('contact')}", answer="cannot_answer", episode=home.state().episode)
+    link, copy = f"/f/{home.token('daniel')}", disk(home)
+    # Rows are added while it stays open: a tick delivers the letters.
+    home.pass_days(1 / 24)
+    press(home.client, f"/c/{home.token('contact')}", answer="is_fine", episode="an-old-one")
+    assert home.engine.catch_up("winters") == "same"
+    go_back(home, copy)
+    shown = home.client.get(link)
+    assert shown.status_code == 200 and "First things to do" in shown.text
+    assert home.state().phase is Phase.RELEASED and home.engine.catch_up("winters") == "same"
+    with home.engine.store.reading() as db:
+        assert ledger.entries(db, "winters")[-1].kind == anchor.REALIGNED
+
+
 def test_a_tick_waits_for_a_connection_that_is_still_waking_up(anchored, monkeypatch, capsys):
     home, slept = anchored, []
     works = home.outside.request
@@ -430,15 +474,19 @@ def test_opening_a_private_link_wakes_the_connection_and_the_public_pages_do_not
 
 def test_the_first_page_says_what_the_last_wake_up_did(tmp_path):
     home = Home(tmp_path)
-    assert "woke up" not in home.client.get("/").text
+    assert "It last checked" not in home.client.get("/").text
     record = RecordFile(tmp_path)
     manage.tick(home.engine, {"inbox": Inbox(home.engine)}, record=record)
     page = home.client.get("/").text
-    assert "Mon, Jan 4, 2027, 09:00 UTC. Row 2 of the ledger" in page and "a day it also" not in page
+    checked = re.search(r'It last checked at <time datetime="([^"]+)">(.*?)</time> on (.*?), and checks again at <time[^>]*>(.*?)</time>', page)
+    assert checked.groups() == (T0.isoformat(), "09:00 UTC", "January 4", "10:00 UTC")
+    assert "Its ledger has 2 rows, and no copy outside this computer" in page and "a day it also" not in page
     record.update(run=record.read().run | {"anchor": "same"},
                   recheck={"date": "2027-01-04", "answers": {"water": {"result": "same quote"}, "funeral": {"result": "call failed"}}})
     page = home.client.get("/").text
     assert "outside this computer says the same" in page and "1 the same as recorded, 1 not checked" in page
+    record.update(run=record.read().run | {"anchor": "not connected"})
+    assert "the connection to the copy outside this computer is missing" in home.client.get("/").text
     private = [home.token(who) for who in ("owner", "contact")] + ["winters", "Pinecone", "icm-vault"]
     assert not [p for p in private if p in page]
 
@@ -490,11 +538,32 @@ def test_each_button_shows_the_prepared_answer_and_quote_letter_by_letter(real_b
         shown = lambda pattern: [unescape(x) for x in re.findall(pattern, page, re.S)]
         assert shown(r'aria-current="true">(.*?)</button>') == shown(r"<h3>(.*?)</h3>") == [button["question"]]
         assert shown(r'<p class="answer">(.*?)</p>') == [button["answer"]]
-        assert shown(r'<p class="quote">(.*?)</p>') == [c["quote"] for c in button["citations"]]
-        assert shown(r'From <a href="/demo/binder\?document=(.*?)"') == [c["document"] for c in button["citations"]]
+        quotes = re.findall(r'<div class="quote">(.*?)</div>', page, re.S)
+        assert quotes == [str(draw(c["quote"])) for c in button["citations"]]
+        assert [letters(q) for q in quotes] == [letters(c["quote"], drawn=False) for c in button["citations"]]
+        assert shown(r'From <a href="(.*?)"') == [
+            f"/demo/binder?document={c['document']}&question={button['id']}#quote" for c in button["citations"]]
         assert ('data-verdict="refused"' in page) == (not button["citations"]) and button["written_by"] in page
     for words in ("Where is the will?", "q23", ""):
         assert client.get("/demo/binder", params={"question": words}).status_code == 404
+
+
+def letters(text, drawn=True):
+    """The words of a page or of a document, without tags, Markdown signs and line breaks."""
+    text = unescape(re.sub(r"<[^>]+>", " ", text)) if drawn else re.sub(r"^- |\*\*", " ", text)
+    return re.sub(r"\s+", " ", re.sub(r"\s+(?=[.,:])", "", text)).strip()
+
+
+def test_a_source_opens_the_paper_with_exactly_the_quote_marked(real_binder):
+    client = real_binder
+    open_binder(client)
+    for button in BUTTONS:
+        page = client.get("/demo/binder", params={"question": button["id"]}).text
+        for link, citation in zip(re.findall(r'class="button plain" href="(.*?)"', page), button["citations"], strict=True):
+            paper = client.get(unescape(link)).text.split('id="paper"')[1]
+            assert paper.count('id="quote"') == 1
+            marked = " ".join(re.findall(r"<mark[^>]*>(.*?)</mark>", paper, re.S))
+            assert letters(marked) == letters(citation["quote"], drawn=False)
 
 
 def test_pressing_the_buttons_calls_no_model_and_no_search(tmp_path, monkeypatch):
