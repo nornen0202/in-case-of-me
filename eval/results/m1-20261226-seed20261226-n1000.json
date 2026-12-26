@@ -1,8 +1,8 @@
 {
   "measurement": "M1 release safety (simulation)",
   "seed": 20261226,
-  "commit": "bb1d6a5179e40ce72ee0944e8bc8a5ce30d894f2",
-  "date": "2026-12-26T13:12:07+00:00",
+  "commit": "c65ed72770f0216e9ae238a77d44f32e903374e7",
+  "date": "2026-12-26T13:26:40+00:00",
   "horizon_weeks": 26,
   "tick_minutes": 60,
   "unsafe_releases": 0,
@@ -31,5 +31,5 @@
       "silent": 245
     }
   },
-  "seconds": 31.5
+  "seconds": 53.1
 }
