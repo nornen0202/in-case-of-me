@@ -78,6 +78,7 @@ def score(questions: list[dict], answers, found: Found) -> list[dict]:
             "thrown_out_by_quote_check": answer.verdict is Verdict.QUOTE_REJECTED,
             "answered": answer.text, "quotes": [c.quote for c in answer.citations],
         })
+        print(json.dumps(rows[-1]), file=sys.stderr, flush=True)  # kept even if the run is cut off
     return rows
 
 
