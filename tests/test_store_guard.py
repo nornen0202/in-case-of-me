@@ -150,7 +150,7 @@ def test_existing_healthy_release_can_be_revoked_then_reopened_safely(tmp_path):
     with TestClient(create_app(settings, clock=clock), follow_redirects=False) as c:
         assert c.get("/healthz").status_code == 200
         assert c.get("/f/" + family).status_code == 200
-        assert c.post("/o/" + owner).status_code == 303
+        assert c.post("/o/" + owner, data={"request_id": "a-new-form"}).status_code == 303
         assert c.get("/f/" + family).status_code == 404
         assert c.get("/demo").status_code == 200
     db = Store(settings.database)
@@ -169,7 +169,7 @@ def test_demo_sessions_survive_a_restart(tmp_path):
     Store(path, disposable=True, create=True).close()
     demo = DemoSessions(path)
     sid = demo.create()
-    demo.skip(sid, timedelta(days=21))
+    demo.skip(sid, timedelta(days=21), "a-new-form")
     demo.store.close()
     demo = DemoSessions(path)
     assert demo.view(sid).state.phase is Phase.ALERTING
