@@ -49,7 +49,11 @@ class UnknownHousehold(LookupError):
 
 class Engine:
     def __init__(self, store: Store, clock: Clock, anchors: Anchors | None = None) -> None:
-        """Without `anchors` (the try-it page), only a gap in time shows a restore."""
+        """Without `anchors`, only a gap in time shows a restore.
+
+        That is for ledgers that never had one. If this ledger was anchored before and the
+        connection is missing now, it counts as an anchor that cannot be read.
+        """
         self.store = store
         self.clock = clock
         self.anchors = anchors
@@ -131,7 +135,7 @@ class Engine:
             state, actions = machine.step_all(config, before, events, now)
             settled: list[machine.Action] = []
             ticking = Tick() in events
-            if self.anchors and (ticking or _is_forward(before, state)):
+            if (ticking or _is_forward(before, state)) and self._needs_anchor(db, household_id):
                 finding, outside = self._look_outside(db, household_id)
                 if finding is Finding.MISMATCH:
                     before, settled = self._settle_mismatch(db, config, before, outside, now)
@@ -160,15 +164,20 @@ class Engine:
         """
         with self.store.transaction() as db:
             config, state = self._load(db, household_id)
-            if state.phase is not Phase.RELEASED or not self.anchors:
+            if state.phase is not Phase.RELEASED or not self._needs_anchor(db, household_id):
                 return state.phase is Phase.RELEASED, []
             finding, outside = self._look_outside(db, household_id)
             if finding is Finding.MISMATCH:
                 return False, self._settle_mismatch(db, config, state, outside, self.clock.now())[1]
             return finding is not None, []
 
+    def _needs_anchor(self, db: sqlite3.Connection, household_id: str) -> bool:
+        return self.anchors is not None or anchor.epoch_of(db, household_id) > 0
+
     def _look_outside(self, db: sqlite3.Connection, household_id: str) -> tuple[Finding | None, Anchor | None]:
         """What the anchor says about this ledger. None if it could not be read."""
+        if self.anchors is None:
+            return None, None
         try:
             outside = self.anchors.read(household_id)
         except AnchorUnavailable:
@@ -223,11 +232,14 @@ class Engine:
         """Bring the anchor to the end of the ledger, after everything else is saved.
 
         Returns "same", or what is in the way: "unreadable", "behind" (it could not be
-        written) or "mismatch". A mismatch is left alone. Writing over it would destroy the
+        written), "not connected" or "mismatch". "not used" if this ledger never had an anchor
+        and there is no connection. A mismatch is left alone. Writing over it would destroy the
         evidence that the next tick needs.
         """
         with self.store.transaction() as db:
             _, state = self._load(db, household_id)
+            if self.anchors is None:
+                return "not connected" if self._needs_anchor(db, household_id) else "not used"
             if self._agreed.get(household_id) == anchor.end_of(db, household_id, state.phase.value):
                 return Finding.SAME.value
             finding, outside = self._look_outside(db, household_id)

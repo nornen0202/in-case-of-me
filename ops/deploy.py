@@ -61,6 +61,12 @@ def setup_script(*, fresh_synthetic=False):
     return SETUP.format(prepare_data=prepare)
 
 
+def check_connections(connections: Mapping[str, str], without_anchor: bool) -> None:
+    """A forgotten variable must not switch the anchor off quietly."""
+    if not connections.get(PINECONE) and not without_anchor:
+        raise SystemExit(f"{PINECONE} is not set. Set it, or pass --without-anchor on purpose.")
+
+
 def service_environment(base_url: str, connections: Mapping[str, str]) -> dict[str, str]:
     environment = {"ICM_DATA_DIR": DATA, "ICM_BASE_URL": base_url}
     if connections.get(PINECONE):
@@ -86,7 +92,10 @@ def main() -> None:
     parser.add_argument("--public", action="store_true", help="open the address to everyone")
     parser.add_argument("--fresh-synthetic", action="store_true",
                         help="prepare an isolated synthetic installation once")
+    parser.add_argument("--without-anchor", action="store_true",
+                        help="deploy without the Pinecone connection; a household that had an anchor then stands still")
     args = parser.parse_args()
+    check_connections(os.environ, args.without_anchor)
     # Windows does not start a program from a relative path with forward slashes.
     args.fly = str(Path(args.fly).resolve()) if Path(args.fly).exists() else args.fly
 

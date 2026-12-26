@@ -47,8 +47,9 @@ class Outside:
 
 
 class House:
-    def __init__(self) -> None:
-        self.clock, self.store, self.outside = SimulatedClock(T0), Store(":memory:"), Outside()
+    def __init__(self, anchored=True) -> None:
+        self.clock, self.store = SimulatedClock(T0), Store(":memory:")
+        self.outside = Outside() if anchored else None
         self.start()
         self.engine.enrol(Config(household_id="h"), Profile("Evelyn", "Ruth"))
         self.after()
@@ -325,11 +326,55 @@ def test_the_known_limit_a_lost_answer_that_never_reached_the_anchor(house):
     assert house.state.phase is Phase.RELEASED
 
 
-def test_without_anchors_nothing_is_asked(house):
-    engine = Engine(house.store, house.clock)
-    reads = house.outside.reads
-    engine.handle("h", Tick())
-    assert engine.family_may_read("h") == (False, []) and house.outside.reads == reads
+def without_connection(house):
+    """The same disk in a process that was started without the connection."""
+    house.engine = Engine(house.store, house.clock)
+    return house
+
+
+@pytest.mark.parametrize("days, phase", [
+    (7, Phase.ACTIVE), (21, Phase.ACTIVE), (24, Phase.ALERTING),
+])
+def test_a_ledger_that_had_an_anchor_does_not_move_on_without_the_connection(house, days, phase):
+    house.wait(days=days, hours=-1)
+    before, reads = house.state, house.outside.reads
+    assert before.phase is phase
+    without_connection(house)
+    house.wait(hours=30).after()
+    assert (house.state.phase, house.state.missed) == (before.phase, before.missed)
+    assert house.anchor == "not connected" and house.outside.reads == reads
+    house.start()  # the connection is back
+    house.wait(hours=2).after()
+    assert (house.state.phase, house.state.missed) != (before.phase, before.missed) and house.anchor == "same"
+
+
+def test_a_confirmation_without_the_connection_opens_nothing(house):
+    house.wait(days=24)
+    without_connection(house)
+    assert reasons(house.confirm()) == [ANCHOR_NOT_REACHED]
+    assert house.state.phase is Phase.AWAITING_CONFIRMATION
+    house.start()
+    house.confirm()
+    assert house.state.phase is Phase.RELEASED
+
+
+def test_an_open_binder_is_not_shown_without_the_connection_and_the_owner_can_close_it(house):
+    house.opened()
+    without_connection(house)
+    assert house.engine.family_may_read("h") == (False, [])
+    assert house.state.phase is Phase.RELEASED
+    house.send(OwnerCheckIn())
+    assert house.state.phase is Phase.ACTIVE
+
+
+def test_a_ledger_that_never_had_an_anchor_works_without_one():
+    house = House(anchored=False)
+    try:
+        assert house.anchor == "not used"
+        house.opened()
+        assert house.engine.family_may_read("h") == (True, []) and house.anchor == "not used"
+    finally:
+        house.store.close()
 
 
 # --- Pinecone ---
