@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -84,20 +84,10 @@ class Engine:
             ).fetchone()
         return row[0] if row else None
 
-    def awaiting_owner(self, household_id: str) -> bool:
-        if not self.store.converted:
-            return False
-        with self.store.reading() as db:
-            return db.execute(
-                "SELECT kind FROM ledger WHERE household_id=? ORDER BY seq DESC LIMIT 1", (household_id,)
-            ).fetchone() == ("OfflineImport",)
-
     # --- Writing ---
 
     def enrol(self, config: Config, profile: Profile) -> State:
         now = self.clock.now()
-        if self.store.converted:
-            raise ValueError("전환한 가계 파일에는 새 가구를 추가할 수 없습니다.")
         state, actions = machine.start(config, now)
         with self.store.transaction() as db:
             db.execute(
@@ -124,21 +114,6 @@ class Engine:
             # Read the clock while holding the lock, so events are timed in the order they are saved.
             now = self.clock.now()
             config, before = self._load(db, household_id)
-            if self.awaiting_owner(household_id):
-                # 구형 알림·확인·시간 증거를 승계하지 않는다. 새 소유자가 직접 응답해야 시작한다.
-                if any(isinstance(event, machine.Tick) for event in events):
-                    raise ValueError("소유자 재확인 전에는 주기를 진행할 수 없습니다.")
-                if len(events) != 1 or not isinstance(events[0], machine.OwnerCheckIn):
-                    return before, []
-                if now < before.last_seen_at:
-                    raise ValueError("전환 시각보다 이른 재확인은 허용되지 않습니다.")
-                state, _ = machine.start(config, now)
-                state = replace(state, round=before.round + 1, answered_this_cycle=True)
-                for role, recipient in [("contact", "contact"), *(("member", f) for f in config.family_ids)]:
-                    _issue_token(db, household_id, role, recipient, now)
-                self._save(db, household_id, state)
-                self._apply(db, config, "OwnerReconfirmed", state, [], now)
-                return state, []
             if request_id is not None:
                 fresh = db.execute(
                     "INSERT OR IGNORE INTO requests VALUES (?, ?)", (household_id, request_id)
@@ -184,8 +159,6 @@ class Engine:
     def save_quiet_ticks(self, household_id: str, state: State) -> None:
         """Save the state after ticks that caused no action. Used by `core.replay`."""
         with self.store.transaction() as db:
-            if self.awaiting_owner(household_id):
-                raise ValueError("소유자 재확인 전에는 모의 시계를 진행할 수 없습니다.")
             self._save(db, household_id, state)
 
     def _save(self, db: sqlite3.Connection, household_id: str, state: State) -> None:
@@ -276,10 +249,9 @@ def _enqueue(
 
 
 def _issue_token(db: sqlite3.Connection, household_id: str, role: str, recipient: str, now: datetime) -> None:
-    prefix = "v2." if db.execute("PRAGMA user_version").fetchone() == (2,) else ""
     db.execute(
         "INSERT INTO tokens VALUES (?, ?, ?, ?, ?, NULL)",
-        (prefix + secrets.token_urlsafe(32), household_id, role, recipient, now.isoformat()),
+        (secrets.token_urlsafe(32), household_id, role, recipient, now.isoformat()),
     )
 
 

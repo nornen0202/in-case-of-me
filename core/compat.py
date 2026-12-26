@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from collections import Counter
 from dataclasses import fields
@@ -71,7 +70,7 @@ def _object(text, model):
     return obj
 
 
-def _household(db, key, config_text, profile_text, state_text, source=None):
+def _household(db, key, config_text, profile_text, state_text):
     # 정상 로더와 동일한 변환 및 Config의 범위 검사를 거친다.
     from core.engine import Profile, _load_config, _load_state
 
@@ -101,27 +100,6 @@ def _household(db, key, config_text, profile_text, state_text, source=None):
     for value in (s.grid_start, s.cycle_ends_at, s.last_tick_at, s.last_seen_at, s.phase_since):
         require(isinstance(value, datetime))
     require(all(t.utcoffset() is not None for t in vars(s).values() if isinstance(t, datetime)))
-    if source:
-        imports = db.execute("SELECT seq,data FROM ledger WHERE household_id=? AND kind='OfflineImport'", (key,)).fetchall()
-        require(len(imports) == 1)
-        seq, payload = imports[0]
-        receipt = json.loads(payload)
-        require(receipt["source"] == source and receipt["profile"] == profile_text)
-        require(all(channels == ("inbox",) for channels in
-                    (cfg.owner_channels, cfg.contact_channels, cfg.family_channels)))
-        require(config_text == receipt["new_config"])
-        require(ledger.verify(db, key).ok)
-        next_event = db.execute("SELECT kind FROM ledger WHERE household_id=? AND seq=?", (key, seq+1)).fetchone()
-        if next_event is None:
-            # 구형 잠금 상태에는 소유자 외에 수신자나 발송할 메시지가 없다.
-            require(state_text == receipt["locked"] and s.phase is Phase.ACTIVE and not s.missed
-                    and not s.episode and not s.notice_delivered and not s.answered_this_cycle)
-            require(db.execute("SELECT role,recipient,revoked_at FROM tokens WHERE household_id=?", (key,)).fetchall()
-                    == [("owner", "owner", None)])
-            for table in ("outbox", "requests", "inbox"):
-                require(not db.execute(f"SELECT 1 FROM {table} WHERE household_id=?", (key,)).fetchone())
-            return
-        require(next_event == ("OwnerReconfirmed",))
     if s.phase is Phase.ACTIVE:
         require(s.missed < cfg.missed_cycles_to_alert and (not s.answered_this_cycle or not s.missed))
         if not s.answered_this_cycle:
@@ -168,17 +146,8 @@ def _household(db, key, config_text, profile_text, state_text, source=None):
             (s.phase.value, s.round, s.missed, s.episode))
 
 
-def _validate(db, script, disposable, seal=None):
-    require(db.execute("PRAGMA user_version").fetchone() == (2 if seal else 0,))
-    if seal:
-        digest, count = seal
-        require(db.execute("PRAGMA application_id").fetchone() == (int(digest[:7], 16) + 1,))
-        if not disposable:
-            require(db.execute("SELECT count(*) FROM households").fetchone() == (count,))
-            for (token,) in db.execute("SELECT token FROM tokens"):
-                require(re.fullmatch(r"v2[.][a-zA-Z0-9_-]{43}", token))
-    else:
-        require(not db.execute("SELECT 1 FROM ledger WHERE kind='OfflineImport' LIMIT 1").fetchone())
+def _validate(db, script, disposable):
+    require(db.execute("PRAGMA user_version").fetchone() == (0,))
     actual = db.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'")
     require(sorted(row[0] for row in actual) == _schema(script))
     require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
@@ -186,7 +155,7 @@ def _validate(db, script, disposable, seal=None):
     require(db.execute("SELECT 1 FROM outbox WHERE typeof(round)!='integer' OR round<1 "
                        "OR (status='SENT')!=(sent_at IS NOT NULL) LIMIT 1").fetchone() is None)
     for row in db.execute("SELECT id, config, profile, state FROM households"):
-        _household(db, *row, source=seal[0] if seal and not disposable else None)
+        _household(db, *row)
     for table in ("ledger", "tokens", "requests", "inbox", "outbox"):
         require(db.execute(f"SELECT 1 FROM {table} AS t WHERE NOT EXISTS "
                            "(SELECT 1 FROM households WHERE id=t.household_id) LIMIT 1").fetchone() is None)
@@ -199,33 +168,15 @@ def _validate(db, script, disposable, seal=None):
             require(all(datetime.fromisoformat(v).utcoffset() is not None for v in times))
 
 
-PUBLISHED = "converted-v2"
-STAGING = ".icm-preparing"
-
-
-def _seal(path):
-    require(STAGING not in (s.casefold() for s in path.parts))
-    if path.parent.name.casefold() != PUBLISHED:
-        return None
-    require(path.absolute() == path.resolve(strict=True) and path.stat().st_nlink == 1)
-    marker = path.parent / "READY"
-    require(marker.is_file() and not marker.is_symlink() and marker.stat().st_size < 100)
-    value = marker.read_text(encoding="ascii")
-    require(re.fullmatch(r"[0-9a-f]{64} [1-9][0-9]*", value))
-    digest, count = value.split()
-    return digest, int(count)
-
-
 def open_existing(path: Path, script: str, disposable: bool):
     """읽기 전용 확인 후 같은 파일만 rw로 연다. 기존 파일에는 DDL을 적용하지 않는다."""
     try:
-        seal = _seal(path)
         before = _snapshot(path)
         uri = path.absolute().as_uri()
         probe = sqlite3.connect(uri + "?mode=ro&immutable=1", uri=True, isolation_level=None)
         try:
             probe.execute("PRAGMA trusted_schema=OFF")
-            _validate(probe, script, disposable, seal)
+            _validate(probe, script, disposable)
         finally:
             probe.close()
         require(_snapshot(path) == before)
@@ -235,8 +186,7 @@ def open_existing(path: Path, script: str, disposable: bool):
             require(_snapshot(path) == before)
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("BEGIN")
-            _validate(db, script, disposable, seal)
-            require(_seal(path) == seal)
+            _validate(db, script, disposable)
             db.execute("ROLLBACK")
             # 연결 단위 설정만 원래 수준으로 맞춘다. 기존 파일의 저널 모드는 바꾸지 않는다.
             db.execute("PRAGMA synchronous = NORMAL" if disposable else "PRAGMA synchronous = FULL")

@@ -44,9 +44,6 @@ def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep) -> int:
     """Advance every household and deliver what is waiting. Returns how many messages remain."""
     dispatcher, remaining = Dispatcher(engine, sinks), 0
     for household_id in engine.household_ids():
-        if engine.awaiting_owner(household_id):
-            print(f"{household_id}: LOCKED_PENDING_OWNER")
-            continue
         state, actions = engine.handle(household_id, Tick())
         report = dispatcher.run_once(household_id)
         for seconds in RETRY_AFTER_SECONDS if sinks else ():
@@ -71,8 +68,7 @@ def status(engine: Engine) -> bool:
                 )
             )
         verdict = "ok" if check.ok else f"BROKEN at row {check.broken_at}"
-        phase = "LOCKED_PENDING_OWNER" if engine.awaiting_owner(household_id) else state.phase.value
-        print(f"{household_id}: {phase}, missed {state.missed}, messages {counts}")
+        print(f"{household_id}: {state.phase.value}, missed {state.missed}, messages {counts}")
         print(f"  ledger {verdict}, {check.entries} rows, head {check.head[:16]}")
         all_ok &= check.ok
     return all_ok
@@ -108,9 +104,6 @@ def main() -> int:
 
 def _run(args, settings, engine) -> int:
     if args.command == "init":
-        if engine.store.converted:
-            print("전환한 파일에 가구를 다시 등록할 수 없습니다.", file=sys.stderr)
-            return 2
         init(engine, args.household)
         links(engine, settings.base_url)
     elif args.command == "tick":

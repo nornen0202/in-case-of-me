@@ -8,12 +8,6 @@ Built during Fly.io Hack-mas 2026 (December 26, 2026 to January 1, 2027). Work i
 - Measurement protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - What we checked on the platform: [docs/platform-verification.md](docs/platform-verification.md)
 
-## 구형 가계 파일 전환
-
-367a710의 정지·격리된 사본에는 [오프라인 전환과 복구 절차](docs/OFFLINE.md)를 적용한다.
-일반 실행에서는 웹과 CLI·예약이 같은 절대 경로 `ICM_DATA_DIR`을 명시해야 한다.
-기존 서버 중지·과거 링크 차단·출처 확인이 되지 않으면 전환하지 않는다.
-
 ## Run it locally
 
 Needs Python 3.11 or later.

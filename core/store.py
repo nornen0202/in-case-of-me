@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core import ledger
-from core.compat import PUBLISHED, IncompatibleDatabase, open_existing, require
+from core.compat import IncompatibleDatabase, open_existing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -86,9 +86,6 @@ class Store:
         """기존 DB는 검사 후에만 연다. 새 파일은 명시적 생성에만 허용한다."""
         self.path = str(path)
         self.in_memory = self.path == ":memory:"
-        published = not self.in_memory and Path(path).parent.name.casefold() == PUBLISHED
-        self.converted = published and not disposable
-        require(not (published and create))
         self._lock = threading.RLock()
         script = SCHEMA + ledger.SCHEMA + (DEMO_SCHEMA if disposable else ledger.APPEND_ONLY_TRIGGERS)
         if not self.in_memory and not create:

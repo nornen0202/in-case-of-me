@@ -117,9 +117,7 @@ def create_app(
 
     @app.get("/o/{token}", response_class=HTMLResponse)
     def owner_page(request: Request, token: str, done: bool = False):
-        info = holder(token, "owner")
-        return household_page(request, "owner.html", info, done=done,
-                              awaiting_owner=engine.awaiting_owner(info.household_id))
+        return household_page(request, "owner.html", holder(token, "owner"), done=done)
 
     @app.post("/o/{token}")
     def owner_checks_in(token: str):
