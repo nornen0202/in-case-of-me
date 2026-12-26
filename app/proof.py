@@ -6,7 +6,9 @@ message keys and the household's id, stays on the disk.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from core import anchor
@@ -19,16 +21,17 @@ KINDS = {
     "OwnerCheckIn": "The owner pressed \u201cI\u2019m here\u201d",
     "ContactConfirm": "The contact said the owner cannot answer",
     "ContactDeny": "The contact said the owner is fine",
-    "Delivered": "A message was put in an inbox",
+    "Delivered": "Delivered",
     "DeliveryHold": "Time looked wrong during a delivery, so everything started again",
     anchor.STARTED: "Began to keep a copy of the ledger\u2019s end outside",
     anchor.HELD: "The disk did not fit the copy outside, so everything started again",
     anchor.REALIGNED: "The disk did not fit the copy outside; both said the binder is open",
 }
-# What a tick did, by the stage it led to. A tick that did nothing gets no row.
-TICKS = {
-    "ACTIVE": "A new week began, with a new question to the owner", "ALERTING": "Alerted the owner",
-    "AWAITING_CONFIRMATION": "Asked the contact, or reminded someone",
+# The kinds of letters, by template.
+LETTERS = {
+    "owner_check_in": "the weekly question to the owner", "owner_alert": "an alert to the owner",
+    "contact_confirm_request": "the question to the contact", "family_release": "the link to the family",
+    "false_alarm": "the news that the owner is all right",
 }
 HOLD_REASONS = {"anchor mismatch", "the clock went back", "ticks are missing"}
 # The restore we did on purpose (docs/platform-verification.md, V9).
@@ -50,6 +53,37 @@ class Row:
     our_restore: bool
 
 
+def public_rows(entries: Iterable[Entry]) -> list[Row]:
+    """A whole ledger, oldest first. Letters are counted from the start of each run of alerts."""
+    rows: list[Row] = []
+    sent: Counter[tuple[object, str]] = Counter()
+    missed = 0
+    for entry in entries:
+        row = public_row(entry)
+        if entry.kind == "Tick" and not row.reason and (letters := _letters(entry)):
+            sent.update((entry.data.get("episode"), letter) for letter in letters)
+            done = " and ".join(_sending(letter, sent[entry.data.get("episode"), letter]) for letter in letters)
+            row = replace(row, words=done[0].upper() + done[1:])
+        if row.missed is not None:
+            row, missed = replace(row, missed=row.missed if row.missed != missed else None), row.missed
+        rows.append(row)
+    return rows
+
+
+def _letters(entry: Entry) -> list[str]:
+    """What this row sent, by kind. Whom it went to and its key stay out."""
+    actions = [a for a in entry.data.get("actions", ()) if isinstance(a, dict) and a.get("type") == "Notify"]
+    return [t for t in dict.fromkeys(a.get("template") for a in actions) if t in LETTERS]
+
+
+def _sending(letter: str, number: int) -> str:
+    if letter == "owner_alert":
+        return f"sent alert {number} to the owner"
+    if letter == "contact_confirm_request":
+        return "asked the contact to confirm" if number == 1 else f"reminded the contact, time {number - 1}"
+    return f"sent {LETTERS[letter]}"
+
+
 def public_row(entry: Entry) -> Row:
     data = entry.data
     kind = entry.kind if entry.kind in KINDS else "Other"
@@ -59,8 +93,10 @@ def public_row(entry: Entry) -> Row:
     reasons = (a.get("reason") for a in actions if a.get("type") == "Held")
     reason = next((r for r in reasons if r in HOLD_REASONS), None)
     words = KINDS.get(kind, "Something else")
-    if kind == "Tick":
-        words = "Time looked wrong, so everything started again" if reason else TICKS.get(phase, words)
+    if kind == "Tick" and reason:
+        words = "Time looked wrong, so everything started again"
+    elif kind == "Delivered" and data.get("template") in LETTERS:
+        words = f"Delivered: {LETTERS[data['template']]}"
     return Row(
         entry.seq, datetime.fromisoformat(entry.at), kind, words,
         phase if phase in Phase.__members__ else None, number("round"), number("missed"),

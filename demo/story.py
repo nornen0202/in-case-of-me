@@ -29,10 +29,11 @@ class Story:
 
 
 def tell(view: View) -> Story:
-    state, latest = view.state, view.history[0]
+    events = [e for e in view.ledger if e.kind != "Delivered"][::-1]
+    state, latest = view.state, events[0]
     actions = latest.data.get("actions", ())
     refused = next((a for a in actions if a["type"] == "Ignored"), None)
-    mismatch = next((e for e in view.history[:2] if e.kind == anchor.HELD and e.at == latest.at), None)
+    mismatch = next((e for e in events[:2] if e.kind == anchor.HELD and e.at == latest.at), None)
     if not view.fits:
         return _after_a_restore(view)
     if mismatch:

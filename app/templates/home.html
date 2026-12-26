@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
 {% block page %}home{% endblock %}
+{% block head %}{{ parts.preview("A family binder that opens only when you can’t", "An agent that sleeps on a Fly.io Sprite and asks once a week if you are still here. If you stop answering, and the person you trust confirms it, it opens your binder to your family.", "/") }}{% endblock %}
 {% block main %}
 <div class="hero">
   <div>
@@ -19,7 +21,7 @@
     {%- if nap and nap.just_woke_after %}<strong id="woken">It was asleep for {{ nap.just_woke_after | duration }} until a visit woke it up just now.</strong> {% endif -%}
     It last checked at <time datetime="{{ last.woke_at.isoformat() }}">{{ last.woke_at | clock }} UTC</time> on {{ last.woke_at.strftime("%B") }} {{ last.woke_at.day }}, and checks again at <time datetime="{{ next_wake.isoformat() }}" data-countdown>{{ next_wake | clock }} UTC</time>. Its ledger has {{ last.run.ledger_row }} rows, and {{ last.anchor_text }}.</p>
   {% if last.recheck %}
-  <p class="note">Once a day it also asks a model the questions of the try-it page again. On {{ last.recheck.date }}: {{ rechecked or "nothing finished" }}.</p>
+  <p class="note">Once a day it also asks a model the questions of the try-it page again. On {{ last.recheck.date | at | day }}: {{ rechecked or "nothing finished" }}.</p>
   {% endif %}
 </section>
 {% endif %}

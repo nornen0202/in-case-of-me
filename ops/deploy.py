@@ -71,6 +71,8 @@ def service_environment(base_url: str, connections: Mapping[str, str]) -> dict[s
     environment = {"ICM_DATA_DIR": DATA, "ICM_BASE_URL": base_url}
     if connections.get(PINECONE):
         environment |= {"ICM_GATEWAY_URL_TEMPLATE": GATEWAY, PINECONE: connections[PINECONE]}
+    # For the pages: "1" if the household is fictional, and the address of a public repository.
+    environment |= {name: connections.get(name, "") for name in ("ICM_MADE_UP", "ICM_REPOSITORY_URL")}
     return {name: value for name, value in environment.items() if value}
 
 

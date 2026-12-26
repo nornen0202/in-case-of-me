@@ -2,6 +2,7 @@
 {% import "_parts.html" as parts with context %}
 {% block title %}Try it: the Winters{% endblock %}
 {% block page %}try{% endblock %}
+{% block head %}{{ parts.preview("Try it: In Case of Me", "Move the clock of a made-up family and see who is asked, what opens and what stays closed. You can even turn back the disk.", "/demo") }}{% endblock %}
 {% macro act(action, label, class="") %}
 <form method="post" action="/demo/act">
 {{ parts.request_id() }}
@@ -71,9 +72,9 @@
   <h2 id="disk-title">Turn back the disk</h2>
   <p>Fly.io can put a Sprite back to a saved checkpoint. Everything on its disk goes back, also what Evelyn has answered since. The clock goes on.</p>
   <div class="ends{% if not view.fits %} apart{% endif %}">
-    <div class="sheet"><h3>On the disk</h3><p>Row {{ view.disk.seq }} of the ledger<br>{{ parts.stage(view.disk.phase) }}</p></div>
+    <div class="sheet"><h3>On the disk</h3><p>Ends with row {{ view.disk.seq }}, <code>{{ view.disk.hash[:8] }}</code><br>{{ parts.stage(view.disk.phase) }}</p></div>
     <p class="verdict" id="fits">{{ "They fit" if view.fits else "They do not fit" }}</p>
-    <div class="sheet"><h3>The copy outside</h3><p>{% if view.outside %}Row {{ view.outside.seq }} of the ledger<br>{{ parts.stage(view.outside.phase) }}{% else %}Not written yet{% endif %}</p></div>
+    <div class="sheet"><h3>The copy outside</h3><p>{% if view.outside %}Ends with row {{ view.outside.seq }}, <code>{{ view.outside.hash[:8] }}</code>{% if not view.fits %}, which the disk does not have{% endif %}<br>{{ parts.stage(view.outside.phase) }}{% else %}Not written yet{% endif %}</p></div>
   </div>
   <form method="post" action="/demo/checkpoint" class="row">
     {{ parts.request_id() }}

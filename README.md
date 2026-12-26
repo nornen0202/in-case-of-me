@@ -55,6 +55,7 @@ A database in another storage format is refused and left as it is.
 
 ```sh
 export ICM_CONNECTION_PINECONE=... ICM_CONNECTION_OPENROUTER=...    # ids of the connections
+export ICM_MADE_UP=1                                                 # only if the household is a fictional one
 python -m ops.deploy --org ORG --fresh-synthetic    # once, for a new installation
 python -m ops.deploy --org ORG                      # later versions; the data stays
 ```

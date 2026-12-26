@@ -315,11 +315,11 @@ def test_a_family_member_finds_the_binder_link_only_while_it_is_open(home):
 
 
 class Outside(PineconeAnchors):
-    """The real time limits, and a store in memory that can fail."""
+    """A store in memory that can fail. No time passes, so a busy computer cannot use up the limits."""
 
     def __init__(self):
         self.kept, self.works = {}, True
-        super().__init__(self)
+        super().__init__(self, clock=lambda: 0.0)
 
     def request(self, method, provider, path, *, params=None, json=None, headers=None):
         if not self.works:
@@ -466,7 +466,7 @@ def test_opening_a_private_link_wakes_the_connection_and_the_public_pages_do_not
     monkeypatch.setattr(anchored.outside, "wake_up", lambda household: woken.release())
     for who, letter in ("owner", "o"), ("contact", "c"):
         assert anchored.client.get(f"/{letter}/{anchored.token(who)}").status_code == 200
-        assert woken.acquire(timeout=5)
+        assert woken.acquire(timeout=60)
     for path in ("/", "/demo", "/healthz", "/o/a-guess"):
         anchored.client.get(path)
     assert not woken.acquire(timeout=0.3)

@@ -11,6 +11,7 @@ class Settings:
     data_dir: Path = Path("data")
     base_url: str = "http://127.0.0.1:8080"
     repository: str = ""  # shown on the proof page once there is a public one
+    made_up: bool = False  # whether the household on the real clock is a fictional one, too
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -22,6 +23,7 @@ class Settings:
             directory,
             (env.get("ICM_BASE_URL") or cls.base_url).rstrip("/"),
             env.get("ICM_REPOSITORY_URL") or "",
+            env.get("ICM_MADE_UP") == "1",
         )
 
     @property

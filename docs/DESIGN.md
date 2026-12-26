@@ -56,7 +56,7 @@ A mismatch holds in every phase but one. If both sides say `RELEASED`, the binde
 
 **Steps towards opening need the anchor.** Another missed cycle, `ALERTING`, `AWAITING_CONFIRMATION` and `RELEASED` are saved only after the comparison was fine and the new end was written outside. If that fails, the step is not made and the next tick tries again. When the contact confirms and the anchor cannot be reached within 6 seconds, the binder stays closed, the confirmation is not stored, and the page asks the contact to press again in a moment. The same form still works.
 
-**Steps back never wait for it.** The owner's answer, the contact's "is fine", a hold and closing the binder are saved at once, and the anchor follows when it can.
+**Steps back never wait for it.** The owner's answer, the contact's "is fine", a hold and closing the binder are saved at once, and the anchor follows when it can. The request itself gives it two seconds. If that was not enough, the web service goes on in the background for up to 30 seconds (`app/follower.py`): it waits for the connection without locking the database, and then brings the anchor up to date. After that it is up to the next hourly tick.
 
 **A missing connection counts as "not readable".** Once a ledger has had an anchor, it is never treated as one without. If the connection's id gets lost from the settings, no step towards opening is made and the family's page shows nothing, and both the tick's output and the first page say so. A ledger that never had an anchor works without one. `ops/deploy.py` stops when the connection is not set, unless `--without-anchor` is passed.
 
@@ -170,20 +170,22 @@ Demo data is in a separate database file. A session ends 30 minutes after it was
 
 `/proof` shows what the agent wrote down about itself: the stage, the last and next wake-up, whether the copy outside fits, the last 48 wake-ups, the ledger with its chain checked at every visit, the daily rechecks, and the results of M1b and M2. It reads the disk and calls nothing.
 
-Ledger rows go out through an allow list (`app/proof.py`): number, time, kind, stage, round, missed count, the reason of a hold, epoch, and the first 8 characters of the hash. Whatever is not on the list does not appear, so a new detail in the ledger cannot slip out. Names, links, message keys and the household's id are not on it.
+Ledger rows go out through an allow list (`app/proof.py`): number, time, kind, stage, round, missed count, the reason of a hold, epoch, the kinds of letters that were sent or delivered, and the first 8 characters of the hash. Whatever is not on the list does not appear, so a new detail in the ledger cannot slip out. Names, links, message keys and the household's id are not on it.
 
 **Time asleep.** While a Sprite sleeps, one of Linux's clocks stands still and another goes on (V10). Their difference is the time asleep. The first page uses it to tell a visitor how long the Sprite had slept before the visit woke it. Nothing runs in the background for that.
 
 ## The pages
 
-Everything works without scripts; the only one counts down to the next wake-up. Fonts and pictures come from the app itself, and the Content-Security-Policy allows nothing else. Documents are drawn from a small part of Markdown (`app/paper.py`), and anything that looks like HTML is shown as text. The fonts are subsets of Literata and Atkinson Hyperlegible Next, both under the SIL Open Font License (`app/static/fonts/`).
+The public pages carry a description and a picture for link previews. The private ones do not. `ICM_MADE_UP=1` says that the household on the real clock is fictional too, as it is here, and the pages then say so. Without it they say that only of the try-it page.
+
+Everything works without scripts; the only one counts down to the next wake-up. Fonts and pictures come from the app itself, and the Content-Security-Policy allows nothing else. Documents are drawn from a small part of Markdown (`app/paper.py`), and anything that looks like HTML is shown as text. The fonts are subsets of Literata and Commissioner, both under the SIL Open Font License (`app/static/fonts/`).
 
 ## Known limits
 
 - Someone who can write to the Sprite's disk can change the state. The ledger helps to notice it, not to prevent it.
 - The contact can lie. The owner is alerted for at least three days first, and can close the binder at any time, but what the family has already read cannot be unread.
 - The only inbox is inside the app. "Delivered" means that the message is on the owner's page, not that the owner has seen it. The contact is the safeguard.
-- A restore stays unnoticed if the copy is less than two hours old, the owner answered (or the contact said "is fine") after it was made, and nothing written since then reached the anchor. Then that answer left no trace anywhere. It takes a failure of Pinecone and a restore within the same two hours. PROTOCOL.md, M1b, counts how often this happened in the simulation.
+- A restore stays unnoticed if the copy is less than two hours old, the owner answered (or the contact said "is fine") after it was made, and nothing written since then reached the anchor. Then that answer left no trace anywhere. It does not take a failure of Pinecone: one write that was slow or failed is enough to open this window. The web service tries again in the background for up to 30 seconds. If that does not work either, for example because the Sprite falls asleep, the window stays open until the next hourly tick. PROTOCOL.md, M1b, counts how often this happened in the simulation, which has no such second try.
 - If the anchor cannot be reached, the binder cannot open and an open one cannot be read until it is back.
 - Whoever can write both to the disk and to the Pinecone index can make them agree.
 - A checkpoint holds the code too. One made before the anchor existed (before `f078990`) brings back a version that does not look at it. Those were deleted on December 26. Only the newest checkpoint and the one before it are kept.

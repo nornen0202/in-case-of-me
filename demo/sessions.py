@@ -49,7 +49,7 @@ class View:
     now: datetime
     state: State
     inboxes: dict[str, list[Letter]]  # by recipient, newest first
-    history: list[ledger.Entry]  # newest first, events only
+    ledger: list[ledger.Entry]  # oldest first
     disk: Anchor  # the end of the ledger as it is on the disk
     outside: Anchor | None  # and as it is in the copy that a restore leaves alone
     fits: bool
@@ -156,7 +156,7 @@ class DemoSessions:
         with self._one_at_a_time:
             engine, _ = self._open(session_id)
             on_disk = engine.load(session_id)[1].phase is Phase.RELEASED
-            shown = may_read(engine, session_id)
+            shown, _ = may_read(engine, session_id)
             if on_disk and not shown:
                 self._note_prevented(session_id, "shown")
                 self._deliver(session_id, engine)
@@ -167,7 +167,7 @@ class DemoSessions:
             engine, clock = self._open(session_id)
             _, state = engine.load(session_id)
             with self.store.reading() as db:
-                history = [e for e in ledger.entries(db, session_id) if e.kind != "Delivered"]
+                entries = ledger.entries(db, session_id)
                 disk = anchor.end_of(db, session_id, state.phase.value)
                 kept = db.execute(
                     "SELECT saved_at, phase, prevented FROM demo_checkpoints WHERE id = ?", (session_id,)
@@ -176,7 +176,7 @@ class DemoSessions:
             inboxes = {who: letters(self.store, session_id, who, PROFILE) for who in NAMES}
             checkpoint = Checkpoint(datetime.fromisoformat(kept[0]), Phase(kept[1]), kept[2]) if kept else None
             return View(
-                session_id, started, clock.now(), state, inboxes, history[::-1],
+                session_id, started, clock.now(), state, inboxes, entries,
                 disk, self._outside.read(session_id), self._fits(session_id), checkpoint,
             )
 

@@ -23,23 +23,47 @@
 {% set stage_words = {"ACTIVE": "Checking in", "ALERTING": "Alerts", "AWAITING_CONFIRMATION": "Asking the contact", "PAUSED": "Paused", "RELEASED": "Open"} %}
 {% macro stage(phase) %}{% if phase %}<span class="stage {{ phase }}">{{ stage_words[phase] }}</span>{% endif %}{% endmacro %}
 
-{# Rows of (app.proof.Row, a note or None), newest first. #}
-{% macro ledger(rows, id) %}
-<ol class="ledger" id="{{ id }}" reversed>
-{% for row, note in rows %}
-  <li{% if row.kind == "AnchorHold" %} class="held"{% endif %}>
+{% macro ledger_row(row, note) %}
+  <li{% if row.kind == "AnchorHold" %} class="held"{% elif row.kind == "Delivered" %} class="quiet-row"{% endif %} id="row-{{ row.seq }}">
     <span class="seq"><span class="unseen">Row </span>{{ row.seq }}</span>
     <span class="when"><time datetime="{{ row.at.isoformat() }}">{{ row.at.strftime("%b") }} {{ row.at.day }}, {{ row.at | clock }}</time></span>
     <span class="what">
       {{ row.words }}{% if row.missed %}. Missed in a row: {{ row.missed }}{% endif %}{% if row.reason %}. Reason: {{ row.reason }}{% endif %}
       {% if note %}<em>No change: {{ note }}.</em>{% endif %}
-      <span class="kind">{{ row.kind }}{% if row.round is not none %}, round {{ row.round }}{% endif %}{% if row.epoch %}, epoch {{ row.epoch }}{% endif %}</span>
+      {% if row.kind != "Delivered" %}<span class="kind">{{ row.kind }}{% if row.round is not none %}, round {{ row.round }}{% endif %}{% if row.epoch %}, epoch {{ row.epoch }}{% endif %}</span>{% endif %}
     </span>
     <span class="tag">{{ stage(row.phase) }}</span>
     <span class="hash"><span class="unseen">Hash </span>{{ row.hash }}</span>
   </li>
-{% endfor %}
-</ol>
+{% endmacro %}
+
+{# Rows of (app.proof.Row, a note or None), newest first. The older ones are folded, unless a red row is among them. #}
+{% macro ledger(rows, id) %}
+{% set older = rows[latest_rows:] %}
+<ol class="ledger" id="{{ id }}" reversed>{% for row, note in rows[:latest_rows] %}{{ ledger_row(row, note) }}{% endfor %}</ol>
+{% if older %}
+{% set ns = namespace(held=false) %}{% for row, _ in older if row.kind == "AnchorHold" %}{% set ns.held = true %}{% endfor %}
+<details class="older-rows"{% if ns.held %} open{% endif %}>
+  <summary>{{ older | length }} earlier</summary>
+  <ol class="ledger" reversed>{% for row, note in older %}{{ ledger_row(row, note) }}{% endfor %}</ol>
+  {% if older[-1][0].seq > 1 %}<p class="note">Rows 1 to {{ older[-1][0].seq - 1 }} are not listed here.</p>{% endif %}
+</details>
+{% endif %}
+{% endmacro %}
+
+{# For the preview of a link. Only on public pages. #}
+{% macro preview(title, text, path) %}
+<meta name="description" content="{{ text }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="In Case of Me">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ text }}">
+  <meta property="og:url" content="{{ base_url }}{{ path }}">
+  <meta property="og:image" content="{{ base_url }}/static/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A green family binder with four coloured tabs, next to the words: A family binder that opens only when you can’t. A demonstration with a made-up family.">
+  <meta name="twitter:card" content="summary_large_image">
 {% endmacro %}
 
 {# The binder: preset questions, the recorded answer, the tabs and the opened paper. #}

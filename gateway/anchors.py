@@ -55,15 +55,19 @@ class PineconeAnchors:
         finally:
             del self._limit.ends
 
-    def wake_up(self, household_id: str) -> None:
-        """Wait until the connection answers, or give up. For moments when no lock is held."""
+    def wake_up(self, household_id: str, seconds: float = WAKE_SECONDS) -> bool:
+        """Wait until the connection answers, or give up. For moments when no lock is held.
+
+        True if it answered. False also if someone else is waiting for it already.
+        """
         if not self._waking.acquire(blocking=False):
-            return  # someone is already at it
+            return False
         try:
-            with self.within(WAKE_SECONDS):
+            with self.within(seconds):
                 self.read(household_id)
+            return True
         except AnchorUnavailable:
-            pass
+            return False
         finally:
             self._waking.release()
 

@@ -23,7 +23,7 @@
 <main id="main">
 {% block main %}{% endblock %}
 </main>
-<footer class="foot">{% block foot %}<p>Everyone here is made up: Evelyn, Ruth, Daniel and every paper in the binder.</p>{% endblock %}</footer>
+<footer class="foot">{% block foot %}<p>{% if made_up %}Everyone here is made up: Evelyn, Ruth, Daniel and every paper in the binder.{% else %}The family on the try-it page is made up, and so are its papers.{% endif %}</p>{% endblock %}</footer>
 <script src="/static/countdown.js" defer></script>
 </body>
 </html>

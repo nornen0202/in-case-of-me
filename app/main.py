@@ -21,10 +21,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as AnyHTTPException
 
+from app.follower import Follower
 from app.gate import may_read
 from app.inbox import letters
 from app.paper import draw
-from app.proof import MEASURED, public_row
+from app.proof import MEASURED, public_rows
 from app.record import ANCHOR_TEXT, RecordFile
 from app.settings import Settings
 from app.shelves import shelve
@@ -48,7 +49,8 @@ DEMO_BINDER = HERE.parent / "demo" / "binder"
 DEMO_ANSWERS = HERE.parent / "demo" / "answers.json"
 COMMIT = HERE.parent / "COMMIT"  # written by ops/deploy.py
 DEMO_COOKIE = "icm_demo"
-PROOF_ROWS = 60
+MOST_ROWS = 100  # of a ledger on one page
+LATEST_ROWS = 6  # the others are folded
 
 # Every form carries a fresh id. Sending the same form twice changes things only once.
 RequestId = Annotated[str, Form(min_length=8, max_length=64)]
@@ -76,6 +78,7 @@ def create_app(
     # Only for the real household's links. The try-it page has engines of its own, without it.
     anchors = anchors or PineconeAnchors.from_env()
     engine = Engine(store, clock, anchors)
+    follower = Follower(engine, anchors)
     record = RecordFile(settings.data_dir)
     dispatcher = Dispatcher(engine, {"inbox": Inbox(engine)} if sinks is None else sinks)
     try:
@@ -96,18 +99,25 @@ def create_app(
             yield
         finally:
             try:
+                follower.close()
                 demo.store.close()
             finally:
                 store.close()
 
     app = FastAPI(title="In Case of Me", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.follower = follower
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
     pages.env.filters["moment"] = lambda t: f"{t:%a, %b} {t.day}, {t.year}, {t:%H:%M}"
     pages.env.filters["clock"] = lambda t: f"{t:%H:%M}"
+    pages.env.filters["day"] = lambda t: f"{t:%B} {t.day}"
+    pages.env.filters["at"] = datetime.fromisoformat
     pages.env.filters["drawn"] = draw
     pages.env.filters["duration"] = time_in_words
-    pages.env.globals.update(phase_text=PHASE_TEXT, new_request_id=lambda: token_urlsafe(12))
+    pages.env.globals.update(
+        phase_text=PHASE_TEXT, new_request_id=lambda: token_urlsafe(12), latest_rows=LATEST_ROWS,
+        base_url=settings.base_url, made_up=settings.made_up,
+    )
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -160,9 +170,9 @@ def create_app(
         if household := view.pop("household"):
             with store.reading() as db:
                 check = ledger.verify(db, household)
-                rows = [public_row(entry) for entry in ledger.entries(db, household)]
+                rows = [(row, None) for row in public_rows(ledger.entries(db, household))]
         return pages.TemplateResponse(request, "proof.html", view | {
-            "rows": rows[::-1][:PROOF_ROWS], "check": check, "wake_ups": record.wake_ups(),
+            "rows": rows[::-1][:MOST_ROWS], "check": check, "wake_ups": record.wake_ups(),
             "anchor_text": ANCHOR_TEXT, "days": [(date, in_words(answers)) for date, answers in record.rechecks()],
             "measured": MEASURED, "repository": settings.repository,
         })
@@ -199,7 +209,8 @@ def create_app(
         with within(6 if isinstance(event, ContactConfirm) else 2):
             _, actions = engine.handle(info.household_id, event, request_id=request_id)
             dispatcher.run_once(info.household_id)
-            engine.catch_up(info.household_id)
+            outside = engine.catch_up(info.household_id)
+        follower.follow_up(info.household_id, outside)
         return actions
 
     @app.get("/o/{token}", response_class=HTMLResponse)
@@ -239,10 +250,10 @@ def create_app(
         """The binder. Every request, also for a single document, passes the same gate."""
         info = holder(token, "family")
         with within(4):
-            shown = may_read(engine, info.household_id)
+            shown, outside = may_read(engine, info.household_id)
         if not shown:
+            follower.follow_up(info.household_id, outside)
             holder(token, "family")  # if the check has closed the binder, this link has ended
-            wake_anchors(info)
             return pages.TemplateResponse(request, "not_now.html", status_code=503, headers={"Retry-After": "15"})
         return household_page(request, "family.html", info, **binder_view(document, question))
 
@@ -291,7 +302,7 @@ def create_app(
         if not demo.exists(session_id):
             session_id = demo.create()
         view = demo.view(session_id)
-        rows = [(public_row(entry), ignored(entry)) for entry in view.history[:12]]
+        rows = list(zip(public_rows(view.ledger), map(ignored, view.ledger)))[::-1][:MOST_ROWS]
         response = pages.TemplateResponse(request, "demo.html", {"view": view, "rows": rows, "story": tell(view)})
         return with_cookie(response, session_id)
 

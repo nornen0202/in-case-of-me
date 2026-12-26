@@ -2,7 +2,7 @@
    One colour per stage, the same on tabs, tags and ledger rows. */
 @font-face { font-family: Literata; src: url(fonts/literata.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: Literata; src: url(fonts/literata-italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: Atkinson; src: url(fonts/atkinson-next.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: Commissioner; src: url(fonts/commissioner.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 
 :root {
   color-scheme: light;
@@ -11,7 +11,7 @@
   --safe: #1d5c4a; --alert: #8a5a00; --asking: #9a4312; --grave: #8c2f1f; --paused: #44596b;
   --stage: var(--safe); --focus: #0b57d0;
   --serif: Literata, "Iowan Old Style", Georgia, serif;
-  --sans: Atkinson, "Segoe UI", system-ui, sans-serif;
+  --sans: Commissioner, "Segoe UI", system-ui, sans-serif;
 }
 .ACTIVE { --stage: var(--safe); }
 .ALERTING { --stage: var(--alert); }
@@ -95,7 +95,7 @@ td time { white-space: nowrap; }
 .tabs li { display: flex; align-items: center; justify-content: center; min-height: 3rem; padding: .35rem .3rem; text-align: center; line-height: 1.15; font-size: .95rem; background: var(--manila); border: 1px solid var(--manila-line); border-bottom: 0; border-top: 5px solid var(--stage); border-radius: 8px 8px 0 0; }
 .tabs li[aria-current] { min-height: 3.75rem; color: #fff; background: var(--stage); border-color: var(--stage); font-weight: 700; }
 .story .sheet { display: grid; gap: 1.5rem; padding: 1.5rem; }
-.clock { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.clock { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; color: var(--soft); }
 .now h2 { font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.05rem); }
 .missed { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0; }
 .boxes { display: inline-flex; gap: .3rem; }
@@ -131,6 +131,9 @@ summary::before { content: "+"; width: 1.2rem; font-size: 1.3rem; } [open] > sum
 .ledger .hash { grid-column: 2 / 4; padding-bottom: .65rem; }
 .ledger em { display: block; font: italic 400 1rem/1.45 var(--serif); }
 .ledger .kind { display: block; color: var(--soft); font-size: .9rem; }
+.quiet-row { color: var(--soft); background: #f8f3e6; font-size: .92rem; } .quiet-row .seq { font-size: 1rem; }
+.ledger .quiet-row :is(.seq, .when, .what, .hash) { padding-top: .3rem; padding-bottom: .3rem; }
+.older-rows .ledger { margin-top: 0; }
 .hash, code { font: .9rem/1.5 ui-monospace, Consolas, Menlo, monospace; }
 .hash { color: var(--soft); }
 .ledger .held { background: #f9e9e2; } .ledger .held .what { color: var(--grave); font-weight: 600; } .ledger .held .kind { font-weight: 400; }
@@ -190,9 +193,16 @@ thead th { border-bottom: 2px solid var(--ink); } tbody th { font-weight: 400; }
 .facts dt { color: var(--soft); font-size: .95rem; } .facts dd { margin: .1rem 0 0; font: 600 1.12rem/1.35 var(--serif); }
 .facts code { font-size: 1.05rem; font-weight: 400; }
 .beats { list-style: none; display: flex; align-items: end; gap: 3px; height: 3rem; margin: 1rem 0 .25rem; padding: 0; border-bottom: 2px solid var(--ink); }
-.beats li { flex: 0 1 1.1rem; height: 38%; background: var(--safe); } .beats .off { background: #c98a1a; } .beats .wrote { height: 75%; } .beats .held { height: 100%; background: var(--grave); }
+.beats li { flex: 0 1 1.1rem; height: 38%; background: var(--safe); }  .beats .wrote { height: 70%; } .beats .held { height: 100%; background: var(--grave); }
+.beats .off, .legend .off { background: repeating-linear-gradient(135deg, #8a5a00 0 2px, #f3dfae 2px 5px); }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; margin: .7rem 0 .5rem; padding: 0; color: var(--soft); font-size: .95rem; }
+.legend li { display: flex; align-items: end; gap: .5rem; } .legend i { width: .9rem; height: .5rem; margin-bottom: .3rem; background: var(--safe); } .legend .wrote { height: .9rem; } .legend .held { height: 1.25rem; background: var(--grave); }
 #our-restore { margin: 1.25rem 0; } #our-restore p { max-width: 52rem; }
 
+@media (max-width: 45.99rem) {
+  .quiet-row .when { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .quiet-row .tag { display: none; }
+  .ledger .quiet-row .what { grid-column: 2; } .ledger .quiet-row .hash { grid-column: 3; } .ledger .quiet-row .seq { grid-row: auto; }
+}
 @media (min-width: 46rem) {
   .hero { grid-template-columns: 1fr auto; gap: 4rem; padding: 1.5rem 0 1rem; } .cover { width: 17rem; }
   .path { grid-template-columns: repeat(4, 1fr); } .path li { border-left: 0; border-top: 6px solid var(--stage); }
