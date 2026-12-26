@@ -13,7 +13,8 @@ from core import ledger
 from core.clock import SimulatedClock
 from core.engine import Engine, Profile, UnknownHousehold
 from core.machine import Config, ContactConfirm, OwnerCheckIn, Phase, Tick
-from core.outbox import Dispatcher
+from core.outbox import Dispatcher, Inbox
+from core.replay import Replay
 from core.store import Store
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
@@ -45,30 +46,37 @@ class World:
     def __init__(self, path) -> None:
         self.path = path
         self.clock = SimulatedClock(T0)
-        self.open()
+        self.open(create=True)
         self.engine.enrol(CONFIG, Profile("Evelyn", "Ruth"))
 
-    def open(self) -> None:
-        self.store = Store(self.path)
+    def open(self, *, create=False) -> None:
+        self.store = Store(self.path, create=create)
         self.engine = Engine(self.store, self.clock)
 
     def reopen(self) -> None:
         self.store.close()
         self.open()
 
-    def tick_after(self, **delta):
-        self.clock.advance(timedelta(**delta))
-        return self.engine.handle("h", Tick())
+    def pass_time(self, *, deliver: bool = True, **delta):
+        """Hourly ticks, as the schedule sends them."""
+        inbox = self.dispatcher(Inbox(self.engine))
+        def dispatch():
+            if deliver:
+                inbox.run_once("h")
+        dispatch()
+        replay = Replay(self.engine, "h")
+        replay.tick_until(self.clock.now() + timedelta(**delta), dispatch)
+        return replay.state
+
+    def confirm(self):
+        return ContactConfirm(self.engine.load("h")[1].episode)
 
     def dispatcher(self, service, crash_hook=None):
-        channels = ("push", "email", "checkpoint")
-        return Dispatcher(self.store, self.clock, dict.fromkeys(channels, service), crash_hook=crash_hook)
+        return Dispatcher(self.engine, dict.fromkeys(["inbox"], service), crash_hook=crash_hook)
 
     def release(self):
-        for _ in range(3):
-            self.tick_after(days=7)
-        self.tick_after(days=3)
-        state, _ = self.engine.handle("h", ContactConfirm())
+        self.pass_time(days=24)
+        state, _ = self.engine.handle("h", self.confirm())
         assert state.phase is Phase.RELEASED
 
     def statuses(self) -> dict[str, str]:
@@ -91,13 +99,13 @@ def test_ledger_verifies_and_survives_a_restart(world):
     world.reopen()
     with world.store.reading() as db:
         result = ledger.verify(db, "h")
-    assert result.ok and result.entries == 6
+    assert result.ok and result.entries > 10
 
 
 @pytest.mark.parametrize(
     "tamper",
     [
-        "UPDATE ledger SET data = replace(data, 'ALERTING', 'ACTIVE') WHERE seq = 4",
+        "UPDATE ledger SET data = data || ' ' WHERE seq = 4",
         "UPDATE ledger SET at = '2027-01-01T00:00:00+00:00' WHERE seq = 4",
         "DELETE FROM ledger WHERE seq = 4",
         "UPDATE ledger SET hash = prev_hash WHERE seq = 4",
@@ -116,7 +124,7 @@ def test_ledger_shows_where_it_was_changed(world, tamper):
 
 
 def test_ledger_records_an_ignored_confirmation(world):
-    world.engine.handle("h", ContactConfirm())
+    world.engine.handle("h", ContactConfirm("x"))
     with world.store.reading() as db:
         last = ledger.entries(db, "h")[-1]
     assert last.kind == "ContactConfirm" and last.data["actions"][0]["type"] == "Ignored"
@@ -134,8 +142,8 @@ def test_state_and_config_survive_a_restart(world):
 
 
 def test_an_event_is_saved_whole_or_not_at_all(world, monkeypatch):
-    for _ in range(2):
-        world.tick_after(days=7)
+    world.pass_time(days=20, hours=23)
+    world.clock.advance(timedelta(hours=1))
     before, waiting = world.engine.load("h"), world.statuses()
 
     def crash(*args):
@@ -143,7 +151,7 @@ def test_an_event_is_saved_whole_or_not_at_all(world, monkeypatch):
 
     monkeypatch.setattr("core.engine.ledger.append", crash)
     with pytest.raises(SimulatedCrash):
-        world.tick_after(days=7)
+        world.engine.handle("h", Tick())
     monkeypatch.undo()
     world.reopen()
     assert world.engine.load("h") == before and world.statuses() == waiting
@@ -151,11 +159,11 @@ def test_an_event_is_saved_whole_or_not_at_all(world, monkeypatch):
 
 
 def test_family_tokens_exist_only_while_released(world):
-    assert world.engine.active_token("h", "maya") is None
+    assert world.engine.active_token("h", "maya", "family") is None
     world.release()
-    token = world.engine.active_token("h", "maya")
+    token = world.engine.active_token("h", "maya", "family")
     assert world.engine.find_token(token).recipient == "maya"
-    assert token != world.engine.active_token("h", "sam") and len(token) >= 40
+    assert token != world.engine.active_token("h", "sam", "family") and len(token) >= 40
     world.engine.handle("h", OwnerCheckIn())
     assert world.engine.find_token(token) is None
     assert world.engine.active_token("h", "owner") is not None
@@ -166,14 +174,45 @@ def test_unknown_household(world):
         world.engine.handle("nobody", Tick())
 
 
+def test_the_same_request_twice_changes_state_and_ledger_once(world):
+    world.engine.handle("h", OwnerCheckIn(), request_id="r1")
+    with world.store.reading() as db:
+        rows = len(ledger.entries(db, "h"))
+    after = world.engine.load("h")
+    world.reopen()
+    assert world.engine.handle("h", OwnerCheckIn(), request_id="r1") == (after[1], [])
+    with world.store.reading() as db:
+        assert len(ledger.entries(db, "h")) == rows
+
+
+def test_quiet_ticks_are_remembered_but_not_logged(world):
+    world.dispatcher(Inbox(world.engine)).run_once("h")
+    with world.store.reading() as db:
+        rows = len(ledger.entries(db, "h"))
+    world.clock.advance(timedelta(hours=1))
+    world.engine.handle("h", Tick())
+    world.reopen()
+    assert world.engine.load("h")[1].last_tick_at == T0 + timedelta(hours=1)
+    with world.store.reading() as db:
+        assert len(ledger.entries(db, "h")) == rows
+
+
+def test_a_delivery_is_in_the_ledger_and_in_the_state(world):
+    assert not world.engine.load("h")[1].notice_delivered
+    world.dispatcher(Inbox(world.engine)).run_once("h")
+    assert world.engine.load("h")[1].notice_delivered
+    with world.store.reading() as db:
+        last = ledger.entries(db, "h")[-1]
+    assert last.kind == "Delivered" and last.data["template"] == "owner_check_in"
+
+
 # --- Outbox ---
 
 
-@pytest.mark.parametrize("nth", range(5))
+@pytest.mark.parametrize("nth", range(2))  # the release writes to two people
 @pytest.mark.parametrize("point", ["before_delivery", "after_delivery", "after_record"])
 @pytest.mark.parametrize("accepts_key", [True, False])
 def test_a_crash_at_any_point_loses_nothing(world, point, nth, accepts_key):
-    """Five messages wait after a release: two alerts' worth of family mail and more."""
     world.release()
     expected = {k for k, status in world.statuses().items() if status == "PENDING"}
     assert len(expected) > nth
@@ -203,13 +242,13 @@ def test_a_failed_delivery_waits_for_the_next_run(world):
     service.down = True
     assert world.dispatcher(service).run_once("h").failed == 1
     service.down = False
-    assert world.dispatcher(service).run_once("h").sent == 1
-    assert world.dispatcher(service).run_once("h").sent == 0
+    assert len(world.dispatcher(service).run_once("h").sent) == 1
+    assert world.dispatcher(service).run_once("h").sent == ()
 
 
 def test_a_channel_without_a_sink_is_not_reported_as_sent(world):
-    report = Dispatcher(world.store, world.clock, {}).run_once("h")
-    assert (report.sent, report.failed) == (0, 1)
+    report = Dispatcher(world.engine, {}).run_once("h")
+    assert (report.sent, report.failed) == ((), 1)
     assert set(world.statuses().values()) == {"PENDING"}
 
 
@@ -223,18 +262,17 @@ def test_an_unsent_release_message_is_withdrawn_when_the_owner_returns(world):
 
 
 def test_old_unsent_alerts_are_replaced_not_piled_up(world):
-    for _ in range(3):
-        world.tick_after(days=7)
-    for _ in range(4):
-        world.tick_after(hours=12)
+    world.pass_time(days=21, minutes=-1)
+    world.pass_time(days=2, deliver=False)
     pending = [k for k, s in world.statuses().items() if s == "PENDING" and ":alert-" in k]
-    assert len(pending) == 2  # the newest one, on each of two channels
+    assert len(pending) == 1
 
 
 KILLED = """
 import os, sys
 from datetime import datetime, timezone
 from core.clock import SimulatedClock
+from core.engine import Engine
 from core.outbox import Dispatcher
 from core.store import Store
 
@@ -244,10 +282,9 @@ class Append:
         with open(sys.argv[2], "a") as f:
             f.write(message.key + "\\n")
 
-store = Store(sys.argv[1])
 hook = lambda point, key: os._exit(9) if point == sys.argv[3] else None
-clock = SimulatedClock(datetime(2027, 2, 1, tzinfo=timezone.utc))
-Dispatcher(store, clock, dict.fromkeys(("push", "email", "checkpoint"), Append()), crash_hook=hook).run_once("h")
+engine = Engine(Store(sys.argv[1]), SimulatedClock(datetime(2027, 1, 4, 10, tzinfo=timezone.utc)))
+Dispatcher(engine, dict.fromkeys(["inbox"], Append()), crash_hook=hook).run_once("h")
 """
 
 
@@ -265,3 +302,106 @@ def test_a_real_process_kill_leaves_no_lock_behind(world, tmp_path):
     assert len(keys) == 2 and len(set(keys)) == 1  # delivered, killed, delivered again
     world.open()
     assert set(world.statuses().values()) == {"SENT"}
+
+
+@pytest.mark.parametrize("days,phase", [(14, Phase.ACTIVE), (22, Phase.ALERTING),
+                                         (24, Phase.AWAITING_CONFIRMATION)])
+def test_restore_after_a_lost_owner_answer_resets_the_whole_run(days, phase):
+    from core.machine import Held
+    w = World(":memory:")
+    try:
+        old = w.pass_time(days=days)
+        assert old.phase is phase and old.missed == (2 if days == 14 else 3)
+        contact = w.engine.active_token("h", "contact")
+        with w.store.reading() as db:
+            snapshot = db.serialize()
+        w.engine.handle("h", OwnerCheckIn())
+        w.clock.advance(timedelta(days=4, hours=17))
+        with w.store.reading() as db:
+            db.deserialize(snapshot)
+        # A stale POST reaches the restored database before its first scheduled tick.
+        stale = ContactConfirm(old.episode)
+        reset, actions = w.engine.handle("h", stale)
+        assert sum(isinstance(a, Held) for a in actions) == 1
+        assert reset.phase is Phase.ACTIVE and reset.missed == 0
+        assert not reset.episode and reset.alert_started_at is None
+        assert w.engine.find_token(contact) is None
+        assert w.engine.active_token("h", "contact") not in (None, contact)
+        assert w.engine.active_token("h", "maya", "family") is None
+        assert w.pass_time(days=21, seconds=-1).phase is Phase.ACTIVE
+        assert w.pass_time(seconds=1).phase is Phase.ALERTING
+        w.pass_time(hours=72, seconds=-1)
+        assert w.engine.handle("h", w.confirm())[0].phase is Phase.ALERTING
+        w.pass_time(seconds=1)
+        assert w.engine.handle("h", stale)[0].phase is Phase.AWAITING_CONFIRMATION
+        assert w.engine.handle("h", w.confirm())[0].phase is Phase.RELEASED
+    finally:
+        w.store.close()
+
+
+def test_manually_restoring_a_released_copy_can_reopen_a_revoked_link():
+    w = World(":memory:")
+    try:
+        w.release()
+        link = w.engine.active_token("h", "maya", "family")
+        with w.store.reading() as db:
+            snapshot = db.serialize()
+        w.engine.handle("h", OwnerCheckIn())
+        assert w.engine.find_token(link) is None
+        w.clock.advance(timedelta(days=2))
+        with w.store.reading() as db:
+            db.deserialize(snapshot)
+        assert w.engine.handle("h", Tick())[0].phase is Phase.RELEASED
+        assert w.engine.find_token(link) is not None
+        w.engine.handle("h", OwnerCheckIn())
+        assert w.engine.find_token(link) is None
+    finally:
+        w.store.close()
+
+
+def test_hold_at_delivery_is_saved_and_does_not_credit_the_old_notice():
+    w = World(":memory:")
+    try:
+        old_contact = w.engine.active_token("h", "contact")
+        w.clock.advance(timedelta(hours=3))
+        dispatcher = w.dispatcher(Inbox(w.engine))
+        dispatcher.run_once("h")
+        state = w.engine.load("h")[1]
+        assert not state.notice_delivered and state.missed == 0
+        assert w.engine.find_token(old_contact) is None
+        with w.store.reading() as db:
+            assert any(row.kind == "DeliveryHold" for row in ledger.entries(db, "h"))
+        assert len(dispatcher.run_once("h").sent) == 1
+        assert w.engine.load("h")[1].notice_delivered
+    finally:
+        w.store.close()
+
+
+def test_restore_inside_two_hours_can_hide_an_answer():
+    w = World(":memory:")
+    try:
+        w.pass_time(days=24)
+        old = w.confirm()
+        with w.store.reading() as db:
+            snapshot = db.serialize()
+        w.engine.handle("h", OwnerCheckIn())
+        w.clock.advance(timedelta(hours=2))
+        with w.store.reading() as db:
+            db.deserialize(snapshot)
+        # Known limit: no external time evidence, so the erased answer is invisible.
+        assert w.engine.handle("h", old)[0].phase is Phase.RELEASED
+    finally:
+        w.store.close()
+
+
+def test_no_automatic_checkpoint_at_any_transition():
+    w = World(":memory:")
+    try:
+        w.release()
+        w.engine.handle("h", OwnerCheckIn())
+        with w.store.reading() as db:
+            assert not db.execute("SELECT 1 FROM outbox WHERE channel = 'checkpoint'").fetchone()
+            assert not any(a["type"] == "RequestCheckpoint" for row in ledger.entries(db, "h")
+                           for a in row.data.get("actions", []))
+    finally:
+        w.store.close()

@@ -20,7 +20,7 @@ from core.clock import SystemClock
 from core.engine import Engine, Profile
 from core.machine import Config, Tick
 from core.outbox import Dispatcher, Sink
-from core.store import Store
+from core.store import IncompatibleDatabase, Store
 
 RETRY_AFTER_SECONDS = (2, 10, 30)
 
@@ -42,7 +42,7 @@ def init(engine: Engine, path: Path) -> None:
 
 def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep) -> int:
     """Advance every household and deliver what is waiting. Returns how many messages remain."""
-    dispatcher, remaining = Dispatcher(engine.store, engine.clock, sinks), 0
+    dispatcher, remaining = Dispatcher(engine, sinks), 0
     for household_id in engine.household_ids():
         state, actions = engine.handle(household_id, Tick())
         report = dispatcher.run_once(household_id)
@@ -77,7 +77,9 @@ def status(engine: Engine) -> bool:
 def links(engine: Engine, base_url: str) -> None:
     for household_id in engine.household_ids():
         for role, letter in (("owner", "o"), ("contact", "c")):
-            print(f"{household_id} {role}: {base_url}/{letter}/{engine.active_token(household_id, role)}")
+            token = engine.active_token(household_id, role)
+            if token:
+                print(f"{household_id} {role}: {base_url}/{letter}/{token}")
 
 
 def main() -> int:
@@ -88,8 +90,19 @@ def main() -> int:
         commands.add_parser(name)
     args = parser.parse_args()
 
-    settings = Settings.from_env()
-    engine = Engine(Store(settings.database), SystemClock())
+    try:
+        settings = Settings.from_env()
+        engine = Engine(Store(settings.database), SystemClock())
+    except IncompatibleDatabase as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
+        return _run(args, settings, engine)
+    finally:
+        engine.store.close()
+
+
+def _run(args, settings, engine) -> int:
     if args.command == "init":
         init(engine, args.household)
         links(engine, settings.base_url)

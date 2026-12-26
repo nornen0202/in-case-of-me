@@ -7,7 +7,9 @@
 </li>
 {% endmacro %}
 {% macro act(action, label, class="") %}
-<form method="post" action="/demo/act"><button name="action" value="{{ action }}" class="{{ class }}">{{ label }}</button></form>
+<form method="post" action="/demo/act">
+<input type="hidden" name="episode" value="{{ view.state.episode }}">
+<button name="action" value="{{ action }}" class="{{ class }}">{{ label }}</button></form>
 {% endmacro %}
 {% block main %}
 <h1>The Winters</h1>

@@ -8,6 +8,7 @@ The access log stays off because page addresses contain the app's own tokens.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
@@ -49,11 +50,25 @@ def create_app(
     clock = clock or SystemClock()
     store = Store(settings.database)
     engine = Engine(store, clock)
-    dispatcher = Dispatcher(store, clock, sinks or {})
-    demo = DemoSessions(settings.demo_database)
+    dispatcher = Dispatcher(engine, sinks or {})
+    try:
+        demo = DemoSessions(settings.demo_database)
+    except Exception:
+        store.close()
+        raise
     demo_documents = {d.name: d for d in read_folder(DEMO_BINDER)}
 
-    app = FastAPI(title="In Case of Me", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            try:
+                demo.store.close()
+            finally:
+                store.close()
+
+    app = FastAPI(title="In Case of Me", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
     pages.env.filters["moment"] = lambda t: f"{t:%a, %b} {t.day}, {t.year}, {t:%H:%M}"
@@ -114,9 +129,9 @@ def create_app(
         return household_page(request, "contact.html", holder(token, "contact"))
 
     @app.post("/c/{token}")
-    def contact_answers(token: str, answer: Annotated[str, Form()]):
+    def contact_answers(token: str, answer: Annotated[str, Form()], episode: Annotated[str, Form()]):
         info = holder(token, "contact")
-        event = {"cannot_answer": ContactConfirm(), "is_fine": ContactDeny()}.get(answer)
+        event = {"cannot_answer": ContactConfirm(episode), "is_fine": ContactDeny(episode)}.get(answer)
         if event is None:
             raise HTTPException(422)
         handle(info, event)
@@ -157,8 +172,8 @@ def create_app(
         return back_to_demo()
 
     @app.post("/demo/act")
-    def demo_act(request: Request, action: Annotated[str, Form()]):
-        events = {"check_in": OwnerCheckIn(), "confirm": ContactConfirm(), "deny": ContactDeny()}
+    def demo_act(request: Request, action: Annotated[str, Form()], episode: Annotated[str, Form()] = ""):
+        events = {"check_in": OwnerCheckIn(), "confirm": ContactConfirm(episode), "deny": ContactDeny(episode)}
         if action not in events:
             raise HTTPException(422)
         demo.send(session_of(request), events[action])

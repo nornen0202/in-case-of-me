@@ -30,10 +30,15 @@ A confirmation that arrives before the 72 hours are over is written to the ledge
 
 ### Details that are easy to get wrong
 
-- **A late wake-up is not silence.** However late a tick is, it closes only one cycle. If the Sprite was down for a month, the owner was never asked during that month, so it counts as one missed cycle and not four.
-- **The owner always gets a full cycle.** Check-ins stay on a weekly grid, so a wake-up that is a few minutes late does not shift the following ones. If a notice goes out more than 12 hours late, its cycle is stretched to the next slot.
-- **The 72 hours start when the first alert is issued,** not when it was due.
-- **A confirmation is judged by the time, not by the last tick.** If the 72 hours are over but the wake-up that would notice is late, the contact's answer still counts.
+- 1시간 간격의 마지막 예약 실행에서 **2시간 초과** 공백이 있거나 마지막 사건보다 시간이 거꾸로 가면 지정인 확인 처리 전에 HOLD를 기록한다. ACTIVE, ALERTING, AWAITING_CONFIRMATION과 기존 PAUSED 보호 경로에서 무응답을 0으로 만들고 새 ACTIVE 주기를 시작한다. 이전 경보·확인·가족 링크와 대기 메시지는 무효다. 기존 지정인 주소는 폐기되므로 새 주소를 다시 전달해야 한다.
+- 체크인 전달 기록이 없는 주기는 연속 무응답을 끊는다. 평상시 주간 기준을 유지하되 전달이 12시간 이상 늦으면 다음 주까지 연장한다. 72시간은 첫 경보가 전달됐다고 기록한 때부터 센다. 마지막 예약이 정상 범위라면 유예 종료 직후 다음 틱 전에도 현재 회차의 확인이 유효하다.
+- 단일 HOLD 뒤부터 전달과 예약이 정상일 때 재확인 가능 시점은 최대 3주 + 72시간 뒤다. 공백 자체, 추가 장애, 전달 지연, 지정인이 답할 때까지의 시간은 별도다. 확인 없이는 계속 잠긴다.
+
+### 운영자 복원 절차와 한계
+
+1. 배포 직후 가입·주기 진행·공개 전 초기 상태에서만 운영자가 초기 체크포인트 하나를 직접 만든다. 이전 버전(367a710)의 DB에는 새로운 전달·시간·회차 필드가 없다. 기존 운영 DB 자동 변환은 지원하지 않으며, 구버전 사본을 새 버전에 바로 복원하지 않는다. 상태 전환, 예약 실행, 웹 요청에서 자동으로 만들지 않는다.
+2. 복원 전 외부 접근을 막고 초기 사본인지 확인한다. 복원한 뒤 잠금과 현재 링크를 점검하고 누락된 본인 응답을 별도로 대조한다. 확인할 수 없으면 공개하지 않는다.
+3. RELEASED는 시간 이상만으로 철회되지 않는다. 공개 중 수동 저장한 사본은 철회된 링크까지 되살릴 수 있어 복원 대상으로 쓰지 않는다. 마지막 틱에서 2시간 이내(정확히 2시간 포함)이고 시각 역전이 없으면 복원으로 사라진 응답을 로컬 기록만으로 알아낼 수 없다. 같은 디스크에 저장된 원장도 이 한계를 갖는다.
 
 ### How we test it
 
@@ -47,9 +52,9 @@ A confirmation that arrives before the 72 hours are over is written to the ledge
 
 ### Ledger
 
-Every event is a row, and each row carries the hash of the row before it. Editing, removing or reordering an old row breaks the chain, and `python -m app.manage status` says where.
+동작이 없는 정기 틱은 시각만 저장한다. 나머지 사건은 직전 행의 해시와 함께 기록한다. Editing, removing or reordering an old row breaks the chain, and `python -m app.manage status` says where.
 
-A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. To catch that, compare the newest hash with one from an older checkpoint.
+A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. 같은 디스크 밖의 독립 기록 없이는 과거 시점으로 되돌아갔는지 보장할 수 없다.
 
 ### Outbox
 

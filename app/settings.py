@@ -13,8 +13,12 @@ class Settings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
+        from core.compat import require
+
+        directory = Path(env.get("ICM_DATA_DIR") or "")
+        require(directory.is_absolute())
         return cls(
-            Path(env.get("ICM_DATA_DIR") or cls.data_dir),
+            directory,
             (env.get("ICM_BASE_URL") or cls.base_url).rstrip("/"),
         )
 

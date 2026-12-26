@@ -11,7 +11,9 @@ from app.main import create_app
 from app.settings import Settings
 from core.clock import SimulatedClock
 from core.engine import Engine
-from core.machine import ContactConfirm, Phase, Tick
+from core.machine import ContactConfirm, Phase
+from core.outbox import Dispatcher, Inbox
+from core.replay import Replay
 from core.store import Store
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
@@ -22,24 +24,39 @@ class Home:
     def __init__(self, tmp_path):
         self.settings = Settings(data_dir=tmp_path)
         self.clock = SimulatedClock(T0)
-        self.engine = Engine(Store(self.settings.database), self.clock)
-        manage.init(self.engine, EXAMPLE)
+        Store(self.settings.demo_database, disposable=True, create=True).close()
+        self.engine = Engine(Store(self.settings.database, create=True), self.clock)
+        example = tmp_path / "synthetic.json"
+        example.write_text(json.dumps({
+            "household_id": "winters", "owner_name": "Example", "contact_name": "Other",
+            "family": {"daniel": "Sample"},
+        }), encoding="utf-8")
+        manage.init(self.engine, example)
         self.client = TestClient(create_app(self.settings, clock=self.clock), follow_redirects=False)
 
     def token(self, who):
-        return self.engine.active_token("winters", who)
+        role = who if who in ("owner", "contact") else "family"
+        return self.engine.active_token("winters", who, role)
 
     def state(self):
         return self.engine.load("winters")[1]
 
     def pass_days(self, *days):
-        for d in days:
-            self.clock.advance(timedelta(days=d))
-            self.engine.handle("winters", Tick())
+        dispatcher = Dispatcher(self.engine, {"inbox": Inbox(self.engine)})
+
+        def deliver():
+            dispatcher.run_once("winters")
+
+        deliver()
+        Replay(self.engine, "winters").tick_until(self.clock.now() + timedelta(days=sum(days)), deliver)
 
 
 @pytest.fixture
-def home(tmp_path):
+def home(tmp_path, monkeypatch):
+    folder = tmp_path / "binder"
+    folder.mkdir()
+    (folder / "01-first-things-to-do.md").write_text("# Example\n\nCall Ruth first.", encoding="utf-8")
+    monkeypatch.setattr("app.main.DEMO_BINDER", folder)
     return Home(tmp_path)
 
 
@@ -73,18 +90,20 @@ def test_each_token_opens_only_its_own_page(home):
 def test_contact_buttons_appear_only_when_asked_and_release_the_binder(home):
     url = f"/c/{home.token('contact')}"
     assert "<button" not in home.client.get(url).text
-    home.client.post(url, data={"answer": "cannot_answer"})
+    assert home.client.post(url, data={"answer": "cannot_answer"}).status_code == 422
     assert home.state().phase is Phase.ACTIVE  # too early: recorded only
     home.pass_days(7, 7, 7, 3)
     assert "<button" in home.client.get(url).text
     assert home.client.post(url, data={"answer": "nonsense"}).status_code == 422
-    assert home.client.post(url, data={"answer": "cannot_answer"}).status_code == 303
+    page = home.client.get(url).text
+    episode = re.search(r'name="episode" value="([^"]+)"', page).group(1)
+    assert home.client.post(url, data={"answer": "cannot_answer", "episode": episode}).status_code == 303
     assert home.state().phase is Phase.RELEASED
 
 
 def test_family_link_stops_working_when_the_owner_returns(home):
     home.pass_days(7, 7, 7, 3)
-    home.engine.handle("winters", ContactConfirm())
+    home.engine.handle("winters", ContactConfirm(home.state().episode))
     url = f"/f/{home.token('daniel')}"
     assert home.client.get(url).status_code == 200
     home.client.post(f"/o/{home.token('owner')}")
@@ -111,12 +130,14 @@ def test_demo_goes_all_the_way_to_the_binder(home):
     assert client.get("/demo/binder").status_code == 403
     client.post("/demo/skip", data={"days": 21})
     assert phase(client) == "ALERTING"
-    client.post("/demo/act", data={"action": "confirm"})
+    episode = re.search(r'name="episode" value="([^"]+)"', client.get("/demo").text).group(1)
+    client.post("/demo/act", data={"action": "confirm", "episode": episode})
     assert phase(client) == "ALERTING"
-    assert "before the grace period ended" in client.get("/demo").text
+    assert "grace period has not ended" in client.get("/demo").text
     client.post("/demo/skip", data={"days": 3})
     assert phase(client) == "AWAITING_CONFIRMATION"
-    client.post("/demo/act", data={"action": "confirm"})
+    episode = re.search(r'name="episode" value="([^"]+)"', client.get("/demo").text).group(1)
+    client.post("/demo/act", data={"action": "confirm", "episode": episode})
     assert phase(client) == "RELEASED"
     assert "family binder is open to you" in client.get("/demo").text
     page = client.get("/demo/binder", params={"document": "01-first-things-to-do.md"}).text
@@ -160,9 +181,9 @@ def test_tick_command_delivers_and_retries(home, capsys):
                 raise ConnectionError
 
     waits = []
-    assert manage.tick(home.engine, {"push": Flaky()}, sleep=waits.append) == 0
+    assert manage.tick(home.engine, {"inbox": Flaky()}, sleep=waits.append) == 0
     assert waits == [2]
-    home.pass_days(7)
+    Replay(home.engine, "winters").tick_until(home.clock.now() + timedelta(days=7), lambda: None)
     assert manage.tick(home.engine, {}) == 1  # nothing configured: still waiting, and says so
     assert "1 still waiting" in capsys.readouterr().out
     assert manage.status(home.engine)
@@ -172,3 +193,20 @@ def test_example_household_uses_reserved_addresses():
     raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     emails = [a["email"] for a in raw["addresses"].values()]
     assert emails and all(e.endswith(".example") for e in emails)
+
+
+def test_contact_post_checks_the_clock_before_releasing_and_invalidates_old_forms(home):
+    home.pass_days(24)
+    url = f"/c/{home.token('contact')}"
+    old = {"answer": "cannot_answer", "episode": home.state().episode}
+    home.clock.advance(timedelta(hours=3))
+    assert home.client.post(url, data=old).status_code == 303
+    assert home.state().phase is Phase.ACTIVE and home.state().missed == 0
+    assert home.client.get(url).status_code == 404
+    assert home.client.post(url, data=old).status_code == 404
+    home.pass_days(24)
+    new_url = f"/c/{home.token('contact')}"
+    assert new_url != url
+    assert home.client.post(new_url, data=old).status_code == 303
+    assert home.state().phase is Phase.AWAITING_CONFIRMATION
+    assert home.token("daniel") is None

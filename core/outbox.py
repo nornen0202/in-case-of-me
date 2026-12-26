@@ -10,6 +10,9 @@ delivered again on the next run, with the same idempotency key. That gives:
   the same message twice. It is never lost.
 
 No code on our side can turn the second case into the first.
+
+The app has one sink, `Inbox`: messages appear on the recipient's own page. Nothing is
+sent outside the Sprite.
 """
 
 from __future__ import annotations
@@ -18,9 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from core import ledger
-from core.clock import Clock
-from core.store import Store
+from core.engine import Engine
 
 
 @dataclass(frozen=True)
@@ -41,30 +42,46 @@ class Sink(Protocol):
         """Return only when the service has accepted the message. Raise otherwise."""
 
 
+class Inbox:
+    """Delivers to the recipient's page in this app. The unique key drops repeats."""
+
+    accepts_idempotency_key = True
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def deliver(self, message: Outgoing) -> None:
+        with self.engine.store.transaction() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO inbox (key, household_id, recipient, template, at) VALUES (?, ?, ?, ?, ?)",
+                (message.key, message.household_id, message.recipient, message.template,
+                 self.engine.clock.now().isoformat()),
+            )
+
+
 @dataclass(frozen=True)
 class DispatchReport:
-    sent: int
+    sent: tuple[Outgoing, ...]
     failed: int
 
 
 class Dispatcher:
     def __init__(
         self,
-        store: Store,
-        clock: Clock,
+        engine: Engine,
         sinks: Mapping[str, Sink],
         *,
         crash_hook: Callable[[str, str], None] | None = None,
     ) -> None:
         """`crash_hook(point, key)` is for tests. It is called at each place a crash matters."""
-        self.store = store
-        self.clock = clock
+        self.engine = engine
+        self.store = engine.store
         self.sinks = sinks
         self._reached = crash_hook or (lambda point, key: None)
 
     def run_once(self, household_id: str) -> DispatchReport:
         """Try every waiting message once, oldest first."""
-        sent = failed = 0
+        sent, failed = [], 0
         with self.store.dispatch_lock():
             for message in self._pending(household_id):
                 if not self._still_pending(message.key):
@@ -76,14 +93,14 @@ class Dispatcher:
                         raise LookupError(f"no sink configured for channel {message.channel!r}")
                     sink.deliver(message)
                 except Exception as error:
-                    self._record_failure(message, error)
+                    self.engine.record_failure(message.key, error)
                     failed += 1
                     continue
                 self._reached("after_delivery", message.key)
-                self._record_sent(message)
+                self.engine.record_delivery(message.household_id, message.key)
                 self._reached("after_record", message.key)
-                sent += 1
-        return DispatchReport(sent, failed)
+                sent.append(message)
+        return DispatchReport(tuple(sent), failed)
 
     def _pending(self, household_id: str) -> list[Outgoing]:
         with self.store.reading() as db:
@@ -98,22 +115,3 @@ class Dispatcher:
         with self.store.reading() as db:
             row = db.execute("SELECT status FROM outbox WHERE key = ?", (key,)).fetchone()
         return row is not None and row[0] == "PENDING"
-
-    def _record_sent(self, message: Outgoing) -> None:
-        now = self.clock.now()
-        with self.store.transaction() as db:
-            # Also when the row was cancelled meanwhile: it did go out, so say so.
-            db.execute(
-                "UPDATE outbox SET status = 'SENT', sent_at = ?, attempts = attempts + 1,"
-                " last_error = NULL WHERE key = ?",
-                (now.isoformat(), message.key),
-            )
-            ledger.append(db, message.household_id, now, "Delivered", {"key": message.key})
-
-    def _record_failure(self, message: Outgoing, error: Exception) -> None:
-        with self.store.transaction() as db:
-            # The type only. An error text can contain an address or a link with a token.
-            db.execute(
-                "UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE key = ?",
-                (type(error).__name__, message.key),
-            )

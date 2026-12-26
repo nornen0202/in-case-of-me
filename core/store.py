@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core import ledger
+from core.compat import IncompatibleDatabase, open_existing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -17,6 +18,20 @@ CREATE TABLE IF NOT EXISTS households (
     profile TEXT NOT NULL,
     state TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requests (
+    household_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    PRIMARY KEY (household_id, request_id)
+);
+CREATE TABLE IF NOT EXISTS inbox (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    household_id TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    template TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_by_recipient ON inbox (household_id, recipient);
 CREATE TABLE IF NOT EXISTS outbox (
     position INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT NOT NULL UNIQUE,
@@ -25,6 +40,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     role TEXT NOT NULL,
     recipient TEXT NOT NULL,
     template TEXT NOT NULL,
+    round INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'CANCELLED')),
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -35,7 +51,7 @@ CREATE INDEX IF NOT EXISTS outbox_by_status ON outbox (household_id, status);
 CREATE TABLE IF NOT EXISTS tokens (
     token TEXT PRIMARY KEY,
     household_id TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('owner', 'contact', 'family')),
+    role TEXT NOT NULL CHECK (role IN ('owner', 'contact', 'member', 'family')),
     recipient TEXT NOT NULL,
     issued_at TEXT NOT NULL,
     revoked_at TEXT
@@ -44,28 +60,64 @@ CREATE INDEX IF NOT EXISTS tokens_by_household ON tokens (household_id, role);
 """
 
 
+DEMO_SCHEMA = """
+CREATE TABLE IF NOT EXISTS demo_sessions (
+    id TEXT PRIMARY KEY, started_at TEXT NOT NULL, simulated_now TEXT NOT NULL, last_used TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demo_messages (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    session_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    template TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS demo_messages_by_session ON demo_messages (session_id);
+"""
+
+
 class Store:
     """One connection guarded by a lock. Other processes are kept out by SQLite itself."""
 
-    def __init__(self, path: str | Path, *, disposable: bool = False) -> None:
-        """`disposable` is for demo sessions: rows may be deleted, and a power cut may lose
-        the last few seconds. The real household never uses it.
-        """
+    def __init__(self, path: str | Path, *, disposable: bool = False, create: bool = False) -> None:
+        """기존 DB는 검사 후에만 연다. 새 파일은 명시적 생성에만 허용한다."""
         self.path = str(path)
         self.in_memory = self.path == ":memory:"
-        if not self.in_memory:
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(
-            self.path, timeout=30, isolation_level=None, check_same_thread=False
-        )
-        if disposable:
-            self._db.execute("PRAGMA journal_mode = WAL")
-            self._db.execute("PRAGMA synchronous = NORMAL")
+        script = SCHEMA + ledger.SCHEMA + (DEMO_SCHEMA if disposable else ledger.APPEND_ONLY_TRIGGERS)
+        if not self.in_memory and not create:
+            self._db = open_existing(Path(path), script, disposable)
+            return
+        if not self.in_memory:
+            # 파일이 사라진 경로를 SQLite가 자동으로 다시 만드는 것을 막는다.
+            target = Path(path).absolute()
+            try:
+                for suffix in ("-wal", "-shm", "-journal"):
+                    sidecar = Path(str(target) + suffix)
+                    if sidecar.exists() or sidecar.is_symlink():
+                        raise IncompatibleDatabase("기존 SQLite 부속 파일이 있습니다.")
+                with target.open("xb"):
+                    pass
+            except OSError as exc:
+                raise IncompatibleDatabase("전용 빈 경로에서만 새 DB를 만들 수 있습니다.") from exc
+            uri = target.as_uri() + "?mode=rw"
         else:
-            self._db.execute("PRAGMA synchronous = FULL")
-        triggers = "" if disposable else ledger.APPEND_ONLY_TRIGGERS
-        self._db.executescript(f"BEGIN IMMEDIATE; {SCHEMA} {ledger.SCHEMA} {triggers} COMMIT;")
+            uri = ":memory:"
+        self._db = sqlite3.connect(uri, uri=not self.in_memory, timeout=30,
+                                   isolation_level=None, check_same_thread=False)
+        try:
+            if disposable:
+                self._db.execute("PRAGMA journal_mode = WAL")
+                self._db.execute("PRAGMA synchronous = NORMAL")
+            else:
+                self._db.execute("PRAGMA synchronous = FULL")
+            self._db.executescript(f"BEGIN IMMEDIATE; {script} COMMIT;")
+        except BaseException:
+            self._db.close()
+            raise
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

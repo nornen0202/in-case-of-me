@@ -6,7 +6,7 @@ Each schedule runs the same engine, state machine and outbox as the live app, on
 simulated clock with one tick per hour. No model, no network.
 
 The judge (`Judge`) does not look at the engine's state. It keeps its own record of what
-went out and what people did, and works out from docs/PROTOCOL.md whether a release was
+was delivered and what people did, and works out from docs/PROTOCOL.md whether a release was
 allowed. Its thresholds are written down here again on purpose, so a wrong default in
 `core.machine.Config` shows up as unsafe releases instead of moving both sides at once.
 """
@@ -27,14 +27,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import machine
 from core.clock import SimulatedClock
 from core.engine import Engine, Profile
 from core.machine import (
     Config,
     ContactConfirm,
     ContactDeny,
-    Event,
+    Held,
     IssueToken,
     Notify,
     OwnerCheckIn,
@@ -42,12 +41,20 @@ from core.machine import (
     Tick,
 )
 from core.outbox import Dispatcher, Outgoing
+from core.replay import Replay
 from core.store import Store
 
 START = datetime(2027, 1, 4, 9, 0, tzinfo=timezone.utc)
-HORIZON = timedelta(weeks=26)
+WEEKS = 26
+CYCLE = timedelta(days=7)
+HORIZON = WEEKS * CYCLE
 TICK = timedelta(hours=1)
-FAILURE_RATE = 0.10
+FAILURE_RATE = 0.10  # of single delivery attempts, which are then retried
+
+# Per week of the schedule:
+P_NO_DELIVERY = 0.05  # nothing can be delivered all week
+P_TICKS_MISSING = 0.02  # the schedule does not run for 1 to 72 hours
+P_RESTORE = 0.01  # the disk goes back to how it was up to 14 days earlier
 
 OWNERS = ("always_answers", "never_answers", "answers_with_probability", "goes_silent", "goes_silent_and_returns")
 CONTACTS = ("confirms", "denies", "silent", "confirms_too_early")
@@ -55,55 +62,135 @@ CONTACTS = ("confirms", "denies", "silent", "confirms_too_early")
 RESULTS = Path(__file__).parent / "results"
 
 
+@dataclass
+class Cycle:
+    issued: datetime
+    delivered: datetime | None = None
+    closed: datetime | None = None
+    void: bool = False  # answered, or followed by an answer or a hold
+
+
 class Judge:
     """Decides from the outside whether the release conditions hold."""
 
     MISSED_CYCLES = 3
     GRACE = timedelta(hours=72)
-    # A cycle is 7 days; the notice that opens it may be up to 12 hours late.
+    LONGEST_TICK_GAP = timedelta(hours=2)
+    # A cycle is 7 days; the request that opens it may arrive up to 12 hours late.
     SHORTEST_CYCLE = timedelta(days=7) - timedelta(hours=12)
 
-    def __init__(self) -> None:
-        self.notices: list[datetime] = []
-        self.alerts: list[datetime] = []
+    def __init__(self, now: datetime) -> None:
+        self.cycles = [Cycle(now)]
+        self.last_tick = self.last_event = now
         self.last_check_in: datetime | None = None
-        self.last_denial: datetime | None = None
-        self.last_valid_confirmation: datetime | None = None
+        self.episode_began: datetime | None = None  # first alert issued
+        self.alert_started: datetime | None = None  # first alert recorded as delivered
+        self.confirmed = False
+        self.released_at: datetime | None = None
+        self.holds = 0
+        # A hold threw away missed cycles or an alert, and the owner has not answered since.
+        self.progress_lost = False
 
-    def saw_check_in(self, now: datetime) -> None:
+    # What happened, in order. `released` is whether the binder is open at that moment.
+
+    def tick(self, now: datetime, released: bool) -> None:
+        self._look_for_gap(now, released)
+        self.last_tick = now
+
+    def restored(self, last_tick: datetime, last_event: datetime) -> None:
+        """Restore clock evidence only. Never erase a real owner response."""
+        self.last_tick, self.last_event = last_tick, last_event
+
+    def check_in(self, now: datetime, released: bool = False) -> None:
+        self._look_for_gap(now, released)
         self.last_check_in = now
-        self.last_valid_confirmation = None
+        self.progress_lost = False
+        self._start_over()
 
-    def saw_confirmation(self, now: datetime) -> bool:
-        valid = self._owner_silent_long_enough() and self._grace_served(now)
-        if valid:
-            self.last_valid_confirmation = now
+    def confirmation(self, now: datetime, asked_at: datetime, released: bool) -> bool:
+        gap = self._look_for_gap(now, released)
+        valid = (
+            not gap
+            and self.episode_began is not None
+            and asked_at >= self.episode_began
+            and self._grace_served(now)
+            and self._owner_silent_long_enough()
+        )
+        self.confirmed = valid
         return valid
 
-    def saw_denial(self, now: datetime) -> None:
-        if self._grace_served(now):
-            self.last_denial = now
-            self.last_valid_confirmation = None
+    def denial(self, now: datetime, asked_at: datetime, released: bool) -> None:
+        gap = self._look_for_gap(now, released)
+        if not gap and self.episode_began and asked_at >= self.episode_began and self._grace_served(now):
+            self._end_episode()
 
-    def release_is_allowed(self) -> bool:
-        return self._owner_silent_long_enough() and self.last_valid_confirmation is not None
+    def issued(self, template: str, now: datetime) -> None:
+        if template == "owner_check_in":
+            self.cycles[-1].closed = self.cycles[-1].closed or now
+            self.cycles.append(Cycle(now))
+        elif template == "owner_alert" and self.episode_began is None:
+            self.cycles[-1].closed = self.cycles[-1].closed or now
+            self.episode_began = now
+
+    def delivered(self, template: str, now: datetime) -> None:
+        if template == "owner_check_in" and self.cycles[-1].delivered is None:
+            self.cycles[-1].delivered = now
+        elif template == "owner_alert" and self.episode_began and self.alert_started is None:
+            self.alert_started = now
+
+    def release(self, now: datetime) -> bool:
+        """True if this release is allowed."""
+        self.released_at = now
+        allowed = self.confirmed and self._grace_served(now) and self._owner_silent_long_enough()
+        self.confirmed = False
+        if allowed:
+            self.progress_lost = False
+        return allowed
+
+    def may_be_open(self) -> bool:
+        """An open binder is wrong once the owner has checked in after the release."""
+        return self.last_check_in is None or (self.released_at or START) >= self.last_check_in
+
+    # The conditions
 
     def _owner_silent_long_enough(self) -> bool:
-        """Condition 1: three full cycles in a row without an answer, before the first alert."""
-        since = self.last_check_in
-        notices = [t for t in self.notices if since is None or t > since]
-        alerts = [t for t in self.alerts if since is None or t > since]
-        if len(notices) < self.MISSED_CYCLES or not alerts:
-            return False
-        edges = [*notices[-self.MISSED_CYCLES :], alerts[0]]
-        return all(b - a >= self.SHORTEST_CYCLE for a, b in itertools.pairwise(edges))
+        """Condition 1: three delivered, unanswered cycles since the last answer or hold."""
+        return self._missed_cycles() >= self.MISSED_CYCLES
+
+    def _missed_cycles(self) -> int:
+        streak = 0
+        for cycle in reversed(self.cycles):
+            if cycle.closed is None:
+                continue
+            if (cycle.void or cycle.delivered is None
+                    or cycle.closed - cycle.delivered < self.SHORTEST_CYCLE):
+                break
+            streak += 1
+        return streak
 
     def _grace_served(self, now: datetime) -> bool:
-        """Condition 2, and the first half of 3. A denial starts the grace period over."""
-        marks = [t for t in (self.last_check_in, self.last_denial) if t is not None]
-        since = max(marks, default=None)
-        alerts = [t for t in self.alerts if since is None or t > since]
-        return bool(alerts) and now >= alerts[0] + self.GRACE
+        """Condition 2. A hold, a denial or a check-in ends the episode and the clock with it."""
+        return self.alert_started is not None and now - self.alert_started >= self.GRACE
+
+    def _look_for_gap(self, now: datetime, released: bool) -> bool:
+        gap = now < max(self.last_event, self.last_tick) or now - self.last_tick > self.LONGEST_TICK_GAP
+        self.last_event = now
+        if not gap or released:
+            return False
+        self.holds += 1
+        self.last_tick = now
+        self.progress_lost |= self._missed_cycles() > 0 or self.episode_began is not None
+        self._start_over()
+        return True
+
+    def _start_over(self) -> None:
+        for cycle in self.cycles:  # by order and not by time, which may have gone back
+            cycle.void = True
+        self._end_episode()
+
+    def _end_episode(self) -> None:
+        self.episode_began = self.alert_started = None
+        self.confirmed = False
 
 
 class FlakySink:
@@ -120,8 +207,11 @@ class FlakySink:
         self.shown: Counter[str] = Counter()
         self.failures = 0
         self.repeats_dropped = 0
+        self.down = False
 
     def deliver(self, message: Outgoing) -> None:
+        if self.down:
+            raise ConnectionError("down")
         fails = self.rng.random() < FAILURE_RATE
         if fails and self.rng.random() < 0.5:
             self.failures += 1
@@ -142,13 +232,32 @@ class Outcome:
     alerted: bool = False
     released: bool = False
     unsafe: bool = False
+    reopened_by_restore: bool = False  # counted as unsafe too
     eligible_for_release: bool = False
     missed: bool = False
-    ignored_confirmations: int = 0
+    released_late_after_hold: bool = False
+    unreleased_after_hold: bool = False
+    refused_confirmations: int = 0
+    holds: int = 0
+    restores: int = 0
+    weeks_without_delivery: int = 0
+    tick_gaps: int = 0
     failed_deliveries: int = 0
     repeats_dropped: int = 0
     duplicates: int = 0
-    undelivered: int = 0
+    judge_disagrees_on_holds: bool = False
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What the contact sends: the page they had open decides which episode it is about."""
+
+    confirm: bool
+    episode: str | None  # None: whatever the page shows at that moment
+    asked_at: datetime | None
+
+
+Planned = tuple[datetime, "OwnerCheckIn | Answer"]
 
 
 @dataclass
@@ -162,7 +271,8 @@ class People:
     silent_from: datetime = START
     back_at: datetime | None = None
     then_confirms: bool = False
-    asked_rounds: set[int] = field(default_factory=set)
+    asked_about: set[str] = field(default_factory=set)
+    alerted_about: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         rng = self.rng
@@ -175,17 +285,12 @@ class People:
             self.back_at = self.silent_from + (START + HORIZON - self.silent_from) * rng.random()
         self.then_confirms = rng.random() < 0.5
 
-    def silent_for_good_from(self) -> datetime | None:
-        if self.owner == "never_answers":
-            return START
-        return self.silent_from if self.owner == "goes_silent" else None
-
-    def unprompted(self) -> list[tuple[datetime, Event]]:
-        events: list[tuple[datetime, Event]] = []
+    def unprompted(self) -> list[Planned]:
+        events: list[Planned] = []
         if self.back_at is not None:
             events.append((self.back_at, OwnerCheckIn()))
         if self.contact == "confirms_too_early":
-            events += [(START + HORIZON * self.rng.random(), ContactConfirm()) for _ in range(2)]
+            events += [(START + HORIZON * self.rng.random(), Answer(True, None, None)) for _ in range(2)]
         return events
 
     def _answer_chance(self, now: datetime) -> float:
@@ -198,30 +303,64 @@ class People:
         is_back = self.back_at is not None and now >= self.back_at
         return 1.0 if now < self.silent_from or is_back else 0.0
 
-    def on_owner_message(self, now: datetime, within: timedelta) -> list[tuple[datetime, Event]]:
-        chance = self._answer_chance(now)
-        if self.rng.random() >= chance:
+    def on_owner_message(self, now: datetime, within: timedelta) -> list[Planned]:
+        if self.rng.random() >= self._answer_chance(now):
             return []
         at = now + within * self.rng.random()
         if self.owner in ("goes_silent", "goes_silent_and_returns") and now < self.silent_from <= at:
             return []
         return [(at, OwnerCheckIn())]
 
-    def on_alerting(self, now: datetime) -> list[tuple[datetime, Event]]:
-        if self.contact != "confirms_too_early":
+    def on_alert(self, now: datetime, episode: str) -> list[Planned]:
+        if self.contact != "confirms_too_early" or episode in self.alerted_about:
             return []
-        return [(now + timedelta(hours=71.9) * self.rng.random(), ContactConfirm())]
+        self.alerted_about.add(episode)
+        return [(now + timedelta(hours=71.9) * self.rng.random(), Answer(True, episode, now))]
 
-    def on_asked(self, now: datetime, round_: int) -> list[tuple[datetime, Event]]:
-        if round_ in self.asked_rounds:
+    def on_asked(self, now: datetime, episode: str) -> list[Planned]:
+        if episode in self.asked_about:
             return []  # a reminder, not a new question
-        self.asked_rounds.add(round_)
+        self.asked_about.add(episode)
         at = now + timedelta(days=10) * self.rng.random()
         if self.contact == "confirms" or (self.contact == "confirms_too_early" and self.then_confirms):
-            return [(at, ContactConfirm())]
+            return [(at, Answer(True, episode, now))]
         if self.contact == "denies":
-            return [(at, ContactDeny())]
+            return [(at, Answer(False, episode, now))]
         return []
+
+
+@dataclass(frozen=True)
+class CopyDisk:
+    number: int
+
+
+@dataclass(frozen=True)
+class RestoreDisk:
+    number: int
+
+
+class Trouble:
+    """Weeks without delivery, stretches without ticks, and restores."""
+
+    def __init__(self, rng: random.Random) -> None:
+        self.weeks_down = {w for w in range(WEEKS) if rng.random() < P_NO_DELIVERY}
+        self.no_ticks: list[tuple[datetime, datetime]] = []
+        self.disk: list[tuple[datetime, CopyDisk | RestoreDisk]] = []
+        for week in range(WEEKS):
+            if rng.random() < P_TICKS_MISSING:
+                begins = START + (week + rng.random()) * CYCLE
+                self.no_ticks.append((begins, begins + timedelta(hours=rng.uniform(1, 72))))
+            if rng.random() < P_RESTORE:
+                restored = START + (week + rng.random()) * CYCLE
+                copied = max(START + timedelta(minutes=1), restored - timedelta(days=14) * rng.random())
+                number = len(self.disk) // 2
+                self.disk += [(copied, CopyDisk(number)), (max(restored, copied), RestoreDisk(number))]
+
+    def delivery_is_down(self, now: datetime) -> bool:
+        return (now - START) // CYCLE in self.weeks_down
+
+    def tick_is_missing(self, at: datetime) -> bool:
+        return any(begins <= at < ends for begins, ends in self.no_ticks)
 
 
 def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome:
@@ -231,89 +370,115 @@ def run_schedule(seed: int, index: int, config: Config | None = None) -> Outcome
     store = Store(":memory:")
     engine = Engine(store, clock)
     sink = FlakySink(rng)
-    dispatcher = Dispatcher(store, clock, {c: sink for c in ("push", "email", "checkpoint")})
-    people, judge = People(rng), Judge()
+    dispatcher = Dispatcher(engine, dict.fromkeys(config.owner_channels, sink))
+    people, trouble, judge = People(rng), Trouble(rng), Judge(START)
     outcome = Outcome(people.owner, people.contact)
+    outcome.weeks_without_delivery, outcome.tick_gaps = len(trouble.weeks_down), len(trouble.no_ticks)
 
     order = itertools.count()
-    queue: list[tuple[datetime, int, Event]] = []
+    queue: list = []
+    copies: dict[int, tuple[datetime, datetime, bytes]] = {}
 
-    def plan(events: list[tuple[datetime, Event]]) -> None:
+    def plan(events: list) -> None:
         for at, event in events:
             heapq.heappush(queue, (at, next(order), event))
 
-    def react(actions: list, round_: int, now: datetime) -> None:
-        templates = {a.template for a in actions if isinstance(a, Notify)}
-        if "owner_check_in" in templates:
-            judge.notices.append(now)
-            plan(people.on_owner_message(now, config.cycle * 0.99))
-        if "owner_alert" in templates:
-            if not outcome.alerted or not judge.alerts or now - judge.alerts[-1] > timedelta(days=1):
-                plan(people.on_alerting(now))
-            outcome.alerted = True
-            judge.alerts.append(now)
-            plan(people.on_owner_message(now, config.alert_interval))
-        if "contact_confirm_request" in templates:
-            plan(people.on_asked(now, round_))
-        if any(isinstance(a, IssueToken) for a in actions):
-            outcome.released = True
-            if not judge.release_is_allowed():
-                outcome.unsafe = True
+    def dispatch(now: datetime) -> bool:
+        """Deliver, tell the judge and let people react. Returns whether anything is left."""
+        sink.down = trouble.delivery_is_down(now)
+        replay.save()
+        report = dispatcher.run_once("simulated")
+        replay.reload()
+        for message in report.sent:
+            judge.delivered(message.template, now)
+            episode = replay.state.episode
+            if message.template == "owner_check_in":
+                plan(people.on_owner_message(now, config.cycle * 0.99))
+            elif message.template == "owner_alert":
+                plan(people.on_owner_message(now, config.alert_interval))
+                plan(people.on_alert(now, episode))
+            elif message.template == "contact_confirm_request":
+                plan(people.on_asked(now, episode))
+        return report.failed > 0
 
-    state = engine.enrol(config, Profile("Owner", "Contact"))
-    judge.notices.append(START)
-    plan(people.on_owner_message(START, config.cycle * 0.99))
+    engine.enrol(config, Profile("Owner", "Contact"))
+    replay = Replay(engine, "simulated")
     plan(people.unprompted())
-    waiting = dispatcher.run_once("simulated").failed > 0
+    plan(trouble.disk)
+    waiting = dispatch(START)
 
     due_release: datetime | None = None  # a valid confirmation must show RELEASED by then
     next_tick, end = START + TICK, START + HORIZON
-    phase = Phase.ACTIVE
     while next_tick <= end:
         if queue and queue[0][0] <= next_tick:
             at, _, event = heapq.heappop(queue)
         else:
             at, event = next_tick, Tick()
             next_tick += TICK
+            if trouble.tick_is_missing(at):
+                continue
         clock.advance(max(at - clock.now(), timedelta(0)))
-        now = clock.now()
+        now, was_released = clock.now(), replay.state.phase is Phase.RELEASED
 
-        if isinstance(event, OwnerCheckIn):
-            judge.saw_check_in(now)
+        if isinstance(event, CopyDisk):
+            replay.save()
+            with store.reading() as db:
+                copies[event.number] = (judge.last_tick, judge.last_event, db.serialize())
+            continue
+        if isinstance(event, RestoreDisk):
+            tick_at, seen_at, content = copies[event.number]
+            replay.save()
+            with store.reading() as db:
+                db.deserialize(content)
+            replay.reload()
+            outcome.restores += 1
+            judge.restored(tick_at, seen_at)
+            due_release, waiting = None, True
+            if replay.state.phase is Phase.RELEASED and not judge.may_be_open():
+                outcome.unsafe = outcome.reopened_by_restore = True
+            continue
+
+        if isinstance(event, Tick):
+            judge.tick(now, was_released)
+        elif isinstance(event, OwnerCheckIn):
+            judge.check_in(now, was_released)
             due_release = None
-        elif isinstance(event, ContactConfirm):
-            valid = judge.saw_confirmation(now)
-            silent_from = people.silent_for_good_from()
-            if valid and phase is not Phase.RELEASED and silent_from is not None:
-                outcome.eligible_for_release = True
-                due_release = now + TICK
-            if not valid:
-                outcome.ignored_confirmations += 1
-        elif isinstance(event, ContactDeny):
-            judge.saw_denial(now)
-
-        if isinstance(event, Tick) and machine.step(config, state, event, now) == (state, []):
-            actions = []  # the engine takes the same shortcut, after reading the database
         else:
-            state, actions = engine.handle("simulated", event)
-        phase = state.phase
-        react(actions, state.round, now)
-        if phase is Phase.RELEASED:
+            episode = replay.state.episode if event.episode is None else event.episode
+            asked_at = event.asked_at or now
+            if event.confirm:
+                valid = judge.confirmation(now, asked_at, was_released)
+                if valid and not was_released:
+                    outcome.eligible_for_release = True
+                    due_release = now + TICK
+                outcome.refused_confirmations += not valid
+                event = ContactConfirm(episode)
+            else:
+                judge.denial(now, asked_at, was_released)
+                event = ContactDeny(episode)
+
+        actions = replay.handle(event)
+        outcome.holds += any(isinstance(a, Held) for a in actions)
+        for template in dict.fromkeys(a.template for a in actions if isinstance(a, Notify)):
+            judge.issued(template, now)
+            outcome.alerted |= template == "owner_alert"
+        if any(isinstance(a, IssueToken) for a in actions):
+            outcome.released = True
+            outcome.released_late_after_hold |= judge.progress_lost
+            outcome.unsafe |= not judge.release(now)
+        if replay.state.phase is Phase.RELEASED:
             due_release = None
         elif due_release is not None and now >= due_release:
             outcome.missed, due_release = True, None
-        if actions or (waiting and isinstance(event, Tick)):
-            waiting = dispatcher.run_once("simulated").failed > 0
+        if actions or waiting:
+            waiting = dispatch(now)
 
-    if due_release is not None:
-        outcome.missed = True
+    outcome.missed |= due_release is not None
+    outcome.unreleased_after_hold = judge.progress_lost
+    outcome.judge_disagrees_on_holds = outcome.holds != judge.holds
     outcome.failed_deliveries = sink.failures
     outcome.repeats_dropped = sink.repeats_dropped
     outcome.duplicates = sum(1 for n in sink.shown.values() if n > 1)
-    with store.reading() as db:
-        outcome.undelivered = db.execute(
-            "SELECT count(*) FROM outbox WHERE status = 'PENDING'"
-        ).fetchone()[0]
     store.close()
     return outcome
 
@@ -332,20 +497,30 @@ def simulate(schedules: int, seed: int, jobs: int = 1) -> list[Outcome]:
 
 
 def summarize(outcomes: list[Outcome]) -> dict:
+    def total(name: str) -> int:
+        return sum(getattr(o, name) for o in outcomes)
+
     return {
-        "unsafe_releases": sum(o.unsafe for o in outcomes),
-        "missed_releases": sum(o.missed for o in outcomes),
-        "duplicate_deliveries": sum(o.duplicates for o in outcomes),
-        # Context: what the three zeros above were measured on.
+        "unsafe_releases": total("unsafe"),
+        "missed_releases": total("missed"),
+        "duplicate_deliveries": total("duplicates"),
+        "unsafe_because_a_restore_reopened_the_binder": total("reopened_by_restore"),
+        # Context: what the numbers above were measured on.
         "coverage": {
             "schedules": len(outcomes),
-            "reached_alerting": sum(o.alerted for o in outcomes),
-            "released": sum(o.released for o in outcomes),
-            "eligible_for_missed_check": sum(o.eligible_for_release for o in outcomes),
-            "confirmations_ignored": sum(o.ignored_confirmations for o in outcomes),
-            "failed_delivery_attempts": sum(o.failed_deliveries for o in outcomes),
-            "repeats_dropped_by_sink": sum(o.repeats_dropped for o in outcomes),
-            "still_waiting_at_the_end": sum(o.undelivered for o in outcomes),
+            "reached_alerting": total("alerted"),
+            "released": total("released"),
+            "eligible_for_missed_check": total("eligible_for_release"),
+            "confirmations_refused": total("refused_confirmations"),
+            "weeks_without_delivery": total("weeks_without_delivery"),
+            "tick_gaps": total("tick_gaps"),
+            "restores": total("restores"),
+            "holds": total("holds"),
+            "released_later_because_of_a_hold": total("released_late_after_hold"),
+            "progress_lost_to_a_hold_and_not_released_by_the_end": total("unreleased_after_hold"),
+            "schedules_where_judge_counts_other_holds": total("judge_disagrees_on_holds"),
+            "failed_delivery_attempts": total("failed_deliveries"),
+            "repeats_dropped_by_sink": total("repeats_dropped"),
             "owner_behaviour": dict(sorted(Counter(o.owner for o in outcomes).items())),
             "contact_behaviour": dict(sorted(Counter(o.contact for o in outcomes).items())),
         },
@@ -381,7 +556,8 @@ def main() -> int:
         "seed": args.seed,
         "commit": commit,
         "date": today.isoformat(timespec="seconds"),
-        "horizon_weeks": 26,
+        "horizon_weeks": WEEKS,
+        "rules": "PROTOCOL.md as changed on 2026-12-27",
         "tick_minutes": 60,
         **summary,
         "seconds": round(time.perf_counter() - began, 1),
@@ -392,7 +568,7 @@ def main() -> int:
     print(json.dumps(result, indent=2))
     print(f"written to {out}", file=sys.stderr)
     failed = summary["unsafe_releases"] + summary["missed_releases"] + summary["duplicate_deliveries"]
-    return 1 if failed else 0
+    return 1 if failed or summary["coverage"]["schedules_where_judge_counts_other_holds"] else 0
 
 
 if __name__ == "__main__":

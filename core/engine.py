@@ -75,12 +75,12 @@ class Engine:
             ).fetchone()
         return TokenInfo(*row) if row else None
 
-    def active_token(self, household_id: str, recipient: str) -> str | None:
+    def active_token(self, household_id: str, recipient: str, role: str | None = None) -> str | None:
         with self.store.reading() as db:
             row = db.execute(
-                "SELECT token FROM tokens WHERE household_id = ? AND recipient = ?"
+                "SELECT token FROM tokens WHERE household_id = ? AND recipient = ? AND role = ?"
                 " AND revoked_at IS NULL ORDER BY rowid DESC LIMIT 1",
-                (household_id, recipient),
+                (household_id, recipient, role or recipient),
             ).fetchone()
         return row[0] if row else None
 
@@ -96,24 +96,73 @@ class Engine:
             )
             for role in ("owner", "contact"):
                 _issue_token(db, config.household_id, role, role, now)
+            for family_id in config.family_ids:
+                # Opens the member's inbox, not the binder. That needs a "family" token.
+                _issue_token(db, config.household_id, "member", family_id, now)
             self._apply(db, config, "Enrolled", state, actions, now)
         return state
 
-    def handle(self, household_id: str, event: Event) -> tuple[State, list[machine.Action]]:
-        now = self.clock.now()
-        if isinstance(event, machine.Tick):
-            # Most ticks change nothing. Look first, and take the write lock only if needed.
-            config, state = self.load(household_id)
-            if machine.step(config, state, event, now) == (state, []):
-                return state, []
+    def handle(
+        self, household_id: str, *events: Event, request_id: str | None = None
+    ) -> tuple[State, list[machine.Action]]:
+        """Apply events that share one moment. The owner's answer is applied first.
+
+        A web request passes its `request_id`. If that id was handled before, nothing
+        changes: no new state and no ledger row.
+        """
         with self.store.transaction() as db:
+            # Read the clock while holding the lock, so events are timed in the order they are saved.
+            now = self.clock.now()
             config, before = self._load(db, household_id)
-            state, actions = machine.step(config, before, event, now)
-            if isinstance(event, machine.Tick) and state == before and not actions:
-                return state, []
-            db.execute("UPDATE households SET state = ? WHERE id = ?", (_dump_state(state), household_id))
-            self._apply(db, config, type(event).__name__, state, actions, now)
+            if request_id is not None:
+                fresh = db.execute(
+                    "INSERT OR IGNORE INTO requests VALUES (?, ?)", (household_id, request_id)
+                ).rowcount
+                if not fresh:
+                    return before, []
+            state, actions = machine.step_all(config, before, events, now)
+            self._save(db, household_id, state)
+            if actions or any(not isinstance(e, machine.Tick) for e in events):
+                # A tick that did nothing only moves `last_tick_at`. It gets no ledger row.
+                self._apply(db, config, "+".join(type(e).__name__ for e in events), state, actions, now)
         return state, actions
+
+    def record_delivery(self, household_id: str, key: str) -> State:
+        """Mark a message as sent and let the state machine know, in one transaction."""
+        with self.store.transaction() as db:
+            now = self.clock.now()
+            config, before = self._load(db, household_id)
+            template, round_ = db.execute(
+                "SELECT template, round FROM outbox WHERE key = ?", (key,)
+            ).fetchone()
+            # Also when the row was cancelled meanwhile: it did go out, so say so.
+            db.execute(
+                "UPDATE outbox SET status = 'SENT', sent_at = ?, attempts = attempts + 1,"
+                " last_error = NULL WHERE key = ?",
+                (now.isoformat(), key),
+            )
+            state, actions = machine.step(config, before, machine.Delivered(template, round_), now)
+            self._save(db, household_id, state)
+            if actions:
+                self._apply(db, config, "DeliveryHold", state, actions, now)
+            ledger.append(db, household_id, now, "Delivered", {"key": key, "template": template, "round": round_})
+        return state
+
+    def record_failure(self, key: str, error: Exception) -> None:
+        with self.store.transaction() as db:
+            # The type only. An error text can contain an address or a link with a token.
+            db.execute(
+                "UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE key = ?",
+                (type(error).__name__, key),
+            )
+
+    def save_quiet_ticks(self, household_id: str, state: State) -> None:
+        """Save the state after ticks that caused no action. Used by `core.replay`."""
+        with self.store.transaction() as db:
+            self._save(db, household_id, state)
+
+    def _save(self, db: sqlite3.Connection, household_id: str, state: State) -> None:
+        db.execute("UPDATE households SET state = ? WHERE id = ?", (_dump_state(state), household_id))
 
     def _apply(
         self,
@@ -135,11 +184,17 @@ class Engine:
                     (household_id, action.channel, action.recipient, action.template),
                 )
                 _enqueue(db, household_id, action.key, action.channel, action.role,
-                         action.recipient, action.template, now)
-            elif isinstance(action, machine.RequestCheckpoint):
-                _enqueue(db, household_id, action.key, "checkpoint", "system", "sprite", action.reason, now)
+                         action.recipient, action.template, action.round, now)
             elif isinstance(action, machine.IssueToken):
                 _issue_token(db, household_id, "family", action.family_id, now)
+            elif isinstance(action, machine.Held):
+                # A previously rendered form and its URL must both stop working.
+                db.execute(
+                    "UPDATE tokens SET revoked_at = ? WHERE household_id = ? AND role = 'contact'"
+                    " AND revoked_at IS NULL",
+                    (now.isoformat(), household_id),
+                )
+                _issue_token(db, household_id, "contact", "contact", now)
             elif isinstance(action, machine.RevokeTokens):
                 db.execute(
                     "UPDATE tokens SET revoked_at = ? WHERE household_id = ? AND role = 'family'"
@@ -161,8 +216,11 @@ class Engine:
             {
                 "phase": state.phase.value,
                 "round": state.round,
+                "episode": state.episode,
                 "missed": state.missed,
-                "actions": [{"type": type(a).__name__, **asdict(a)} for a in actions],
+                "actions": [
+                    {"type": type(a).__name__, **{k: _dump(v) for k, v in asdict(a).items()}} for a in actions
+                ],
             },
         )
 
@@ -180,13 +238,13 @@ class Engine:
 
 def _enqueue(
     db: sqlite3.Connection, household_id: str, key: str, channel: str, role: str,
-    recipient: str, template: str, now: datetime,
+    recipient: str, template: str, round_: int, now: datetime,
 ) -> None:
     # No "OR IGNORE": two different messages with one key would be a bug, and should fail loudly.
     db.execute(
-        "INSERT INTO outbox (key, household_id, channel, role, recipient, template, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (key, household_id, channel, role, recipient, template, now.isoformat()),
+        "INSERT INTO outbox (key, household_id, channel, role, recipient, template, round, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (key, household_id, channel, role, recipient, template, round_, now.isoformat()),
     )
 
 
@@ -227,7 +285,10 @@ def _dump_state(state: State) -> str:
     return json.dumps({f.name: _dump(getattr(state, f.name)) for f in fields(state)})
 
 
-_STATE_TIMES = ("grid_start", "cycle_ends_at", "phase_since", "alerts_since", "next_alert_at", "next_reminder_at")
+_STATE_TIMES = (
+    "grid_start", "cycle_ends_at", "last_tick_at", "last_seen_at", "phase_since",
+    "alerts_since", "alert_started_at", "next_alert_at", "next_reminder_at",
+)
 
 
 def _load_state(text: str) -> State:

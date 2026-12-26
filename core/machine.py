@@ -8,17 +8,23 @@ Actions are plain data; `core.engine` stores them and `core.outbox` carries them
 
 The binder is released only when all three hold (docs/PROTOCOL.md, M1):
 
-1. the owner missed at least `missed_cycles_to_alert` consecutive check-in cycles,
-2. `grace_period` of alerts has passed since then with no owner check-in,
-3. the trusted contact confirmed after the grace period ended.
+1. the owner left at least `missed_cycles_to_alert` cycles unanswered in a row. Only a
+   cycle whose check-in request was recorded as delivered can count,
+2. `grace_period` has passed since the first alert of this episode was recorded as
+   delivered, with no owner check-in,
+3. the trusted contact confirmed this episode after that.
 
-Nothing in here releases on a timer. If the contact never answers, nothing opens.
+If time looks wrong (the clock went back, or ticks are missing, as after a restore), the
+machine holds: it forgets every missed cycle, ends any alert or question under way, and
+starts again with a new cycle. A restore can erase the owner's answer, so nothing counted
+before it can be trusted. Nothing in here releases on a timer.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 
 
@@ -33,9 +39,10 @@ class Phase(str, Enum):
 @dataclass(frozen=True)
 class Config:
     household_id: str
-    owner_channels: tuple[str, ...] = ("push", "email")
-    contact_channels: tuple[str, ...] = ("email",)
-    family_channels: tuple[str, ...] = ("email",)
+    # The app has one delivery adapter, the in-app inbox. Alerts use every owner channel.
+    owner_channels: tuple[str, ...] = ("inbox",)
+    contact_channels: tuple[str, ...] = ("inbox",)
+    family_channels: tuple[str, ...] = ("inbox",)
     family_ids: tuple[str, ...] = ("family-1",)
 
     cycle: timedelta = timedelta(days=7)
@@ -45,9 +52,11 @@ class Config:
     confirm_reminder_interval: timedelta = timedelta(hours=48)
     deny_pause: timedelta = timedelta(days=7)
     # Check-ins stay on a weekly grid, so a wake-up that comes a few minutes late
-    # does not push every later one back. If a notice goes out later than this, the
+    # does not push every later one back. If a notice is delivered later than this, the
     # cycle is stretched to the following slot so the owner still gets a full cycle.
     late_notice_tolerance: timedelta = timedelta(hours=12)
+    # How often the schedule sends a Tick. A gap of more than twice this is a hold.
+    tick_interval: timedelta = timedelta(hours=1)
 
     def __post_init__(self) -> None:
         if not (self.owner_channels and self.contact_channels and self.family_channels):
@@ -58,7 +67,8 @@ class Config:
             raise ValueError("missed_cycles_to_alert must be at least 1")
         if not timedelta(0) <= self.late_notice_tolerance < self.cycle:
             raise ValueError("late_notice_tolerance must be shorter than a cycle")
-        for name in ("cycle", "grace_period", "alert_interval", "confirm_reminder_interval", "deny_pause"):
+        for name in ("cycle", "grace_period", "alert_interval", "confirm_reminder_interval",
+                     "deny_pause", "tick_interval"):
             if getattr(self, name) <= timedelta(0):
                 raise ValueError(f"{name} must be positive")
 
@@ -78,15 +88,27 @@ class OwnerCheckIn:
 
 @dataclass(frozen=True)
 class ContactConfirm:
-    """The trusted contact says the owner cannot answer."""
+    """The trusted contact says the owner cannot answer. Good for one episode only."""
+
+    episode: str
 
 
 @dataclass(frozen=True)
 class ContactDeny:
-    """The trusted contact says the owner is fine."""
+    """The trusted contact says the owner is fine. Good for one episode only."""
+
+    episode: str
 
 
-Event = Tick | OwnerCheckIn | ContactConfirm | ContactDeny
+@dataclass(frozen=True)
+class Delivered:
+    """The outbox recorded a delivery."""
+
+    template: str
+    round: int
+
+
+Event = Tick | OwnerCheckIn | ContactConfirm | ContactDeny | Delivered
 
 
 # --- Actions --------------------------------------------------------------
@@ -98,7 +120,10 @@ class Notify:
     role: str  # "owner", "contact" or "family"
     recipient: str
     template: str
-    key: str  # idempotency key: household, round, stage, recipient, channel
+    round: int
+    # Idempotency key: household, round, stage, recipient, channel, time of issue. The time
+    # keeps keys apart when a restored checkpoint makes the same round happen twice.
+    key: str
 
 
 @dataclass(frozen=True)
@@ -120,19 +145,22 @@ class CancelPending:
 
 
 @dataclass(frozen=True)
-class RequestCheckpoint:
-    key: str
-    reason: str
-
-
-@dataclass(frozen=True)
 class Ignored:
     """The event was valid but changed nothing. Kept in the ledger."""
 
     reason: str
 
 
-Action = Notify | IssueToken | RevokeTokens | CancelPending | RequestCheckpoint | Ignored
+@dataclass(frozen=True)
+class Held:
+    """Time looked wrong. The ledger keeps this as the record of the gap."""
+
+    reason: str
+    last_tick_at: datetime
+    phase_before: str
+
+
+Action = Notify | IssueToken | RevokeTokens | CancelPending | Ignored | Held
 
 
 # --- State ----------------------------------------------------------------
@@ -146,75 +174,103 @@ class State:
     round: int
     grid_start: datetime
     cycle_ends_at: datetime
+    last_tick_at: datetime
+    last_seen_at: datetime  # the time of the latest event of any kind
+    notice_delivered: bool = False
     answered_this_cycle: bool = False
     missed: int = 0
+    # The run of alerts under way, or the last one. A contact's answer names the episode it
+    # is about. Combine time and round: a restore can repeat a round and a
+    # clock rollback can repeat a timestamp. HOLD also rotates the contact link.
+    episode: str = ""
     phase_since: datetime | None = None
-    alerts_since: datetime | None = None
+    alerts_since: datetime | None = None  # first alert issued; sets the 12-hour rhythm
+    alert_started_at: datetime | None = None  # first alert recorded as delivered; starts the 72 hours
     next_alert_at: datetime | None = None
     next_reminder_at: datetime | None = None
 
 
 def start(config: Config, now: datetime) -> tuple[State, list[Action]]:
-    """Enrol a household. The first check-in notice goes out immediately."""
-    _require_aware(now)
+    """Enrol a household. The first check-in notice is issued immediately."""
+    now = _utc(now)
     state = State(
         phase=Phase.ACTIVE,
         round=1,
         grid_start=now,
         cycle_ends_at=now + config.cycle,
+        last_tick_at=now,
+        last_seen_at=now,
         phase_since=now,
     )
-    return state, _check_in_notice(config, state)
+    return state, _check_in_notice(config, state, now)
 
 
 def step(config: Config, state: State, event: Event, now: datetime) -> tuple[State, list[Action]]:
-    _require_aware(now)
-    if isinstance(event, Tick):
-        return _on_tick(config, state, now)
-    if isinstance(event, OwnerCheckIn):
-        return _on_owner_check_in(config, state, now)
-    if isinstance(event, ContactConfirm):
-        return _on_contact_confirm(config, state, now)
-    if isinstance(event, ContactDeny):
-        return _on_contact_deny(config, state, now)
-    raise TypeError(f"unknown event: {event!r}")
+    now = _utc(now)
+    problem = _time_problem(config, state, now)
+    if problem and state.phase is not Phase.RELEASED:
+        state, actions = _hold(config, state, problem, now)
+        if isinstance(event, OwnerCheckIn):
+            state, _ = _on_owner_check_in(config, state, now)
+        elif isinstance(event, (ContactConfirm, ContactDeny)):
+            actions.append(Ignored("answer refused because time looked wrong"))
+        # A delivery completing across the gap belongs to the cancelled round.
+    elif isinstance(event, OwnerCheckIn):
+        state, actions = _on_owner_check_in(config, state, now)
+    elif isinstance(event, Delivered):
+        state, actions = _on_delivered(config, state, event, now)
+    elif isinstance(event, Tick):
+        state, actions = _on_tick(config, state, now)
+    elif isinstance(event, ContactConfirm):
+        state, actions = _on_contact_confirm(config, state, event, now)
+    elif isinstance(event, ContactDeny):
+        state, actions = _on_contact_deny(config, state, event, now)
+    else:
+        raise TypeError(f"unknown event: {event!r}")
+    if isinstance(event, Tick) or any(isinstance(a, Held) for a in actions):
+        state = replace(state, last_tick_at=now)
+    return replace(state, last_seen_at=now), actions
 
 
-def next_due(config: Config, state: State) -> datetime | None:
-    """When the next tick will change something, or None if only a person can."""
-    if state.phase is Phase.ACTIVE:
-        return state.cycle_ends_at
-    if state.phase is Phase.ALERTING:
-        return min(state.next_alert_at, state.alerts_since + config.grace_period)
-    if state.phase is Phase.AWAITING_CONFIRMATION:
-        return min(state.next_alert_at, state.next_reminder_at)
-    if state.phase is Phase.PAUSED:
-        return state.phase_since + config.deny_pause
-    return None
+def step_all(
+    config: Config, state: State, events: Iterable[Event], now: datetime
+) -> tuple[State, list[Action]]:
+    """Several events with the same time. The owner's answer goes first, so it wins."""
+    actions: list[Action] = []
+    for event in sorted(events, key=lambda e: not isinstance(e, OwnerCheckIn)):
+        state, more = step(config, state, event, now)
+        actions += more
+    return state, actions
 
 
 # --- Transitions ----------------------------------------------------------
+
+
+def _time_problem(config: Config, state: State, now: datetime) -> str | None:
+    if now < max(state.last_seen_at, state.last_tick_at):
+        return "the clock went back"
+    if now - state.last_tick_at > 2 * config.tick_interval:
+        return "ticks are missing"
+    return None
+
+
+def _hold(config: Config, state: State, reason: str, now: datetime) -> tuple[State, list[Action]]:
+    """Back to the start: no missed cycles, no episode, no valid links."""
+    held = Held(reason, state.last_tick_at, state.phase.value)
+    state, notice = _open_cycle(config, replace(state, episode="", grid_start=now, phase_since=now), 0, now)
+    cancel = CancelPending(("owner_check_in", "owner_alert", "contact_confirm_request", "family_release"))
+    return state, [held, RevokeTokens(), cancel, *notice]
 
 
 def _on_tick(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
     if state.phase is Phase.ACTIVE:
         if now < state.cycle_ends_at:
             return state, []
-        # However late this tick is, it closes exactly one cycle. If the Sprite was
-        # down for a month, the owner was not asked, so the month is not silence.
-        missed = 0 if state.answered_this_cycle else state.missed + 1
+        # An undelivered cycle breaks the run just as an answer does.
+        missed = state.missed + 1 if state.notice_delivered and not state.answered_this_cycle else 0
         if missed >= config.missed_cycles_to_alert:
             return _start_alerting(config, replace(state, missed=missed), now)
-        opened = replace(
-            state,
-            round=state.round + 1,
-            cycle_ends_at=_grid_after(
-                state.grid_start, config.cycle, now + config.cycle - config.late_notice_tolerance
-            ),
-            answered_this_cycle=False,
-            missed=missed,
-        )
-        return opened, _check_in_notice(config, opened)
+        return _open_cycle(config, state, missed, now)
 
     if state.phase is Phase.ALERTING:
         if _grace_is_over(config, state, now):
@@ -239,25 +295,30 @@ def _on_tick(config: Config, state: State, now: datetime) -> tuple[State, list[A
             )
         return state, actions
 
-    if state.phase is Phase.PAUSED:
-        if now >= state.phase_since + config.deny_pause:
-            return _start_alerting(config, state, now)
-        return state, []
-
+    if state.phase is Phase.PAUSED and now >= state.phase_since + config.deny_pause:
+        return _start_alerting(config, state, now)
     return state, []  # RELEASED: only the owner can change this
+
+
+def _on_delivered(
+    config: Config, state: State, event: Delivered, now: datetime
+) -> tuple[State, list[Action]]:
+    if event.round != state.round:
+        return state, []  # about a round that is already over
+    if event.template == "owner_check_in" and state.phase is Phase.ACTIVE and not state.notice_delivered:
+        return replace(state, notice_delivered=True, cycle_ends_at=_cycle_end(config, state, now)), []
+    if event.template == "owner_alert" and state.phase is Phase.ALERTING and state.alert_started_at is None:
+        return replace(state, alert_started_at=now), []
+    return state, []
 
 
 def _on_owner_check_in(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
     if state.phase is Phase.ACTIVE:
         return replace(state, answered_this_cycle=True, missed=0), []
 
-    back = State(
-        phase=Phase.ACTIVE,
-        round=state.round + 1,
-        grid_start=state.grid_start,
-        cycle_ends_at=_grid_after(state.grid_start, config.cycle, now),
-        answered_this_cycle=True,
-        phase_since=now,
+    back = _active(config, state, 0, now)
+    back = replace(
+        back, cycle_ends_at=_grid_after(state.grid_start, config.cycle, now), answered_this_cycle=True
     )
     actions: list[Action] = [
         CancelPending(("owner_alert", "contact_confirm_request", "family_release"))
@@ -266,20 +327,20 @@ def _on_owner_check_in(config: Config, state: State, now: datetime) -> tuple[Sta
         actions.append(RevokeTokens())
         for family_id in config.family_ids:
             actions += _notify(
-                config, back, "family", family_id, config.family_channels, "false_alarm", "false-alarm"
+                config, back, now, "family", family_id, config.family_channels, "false_alarm", "false-alarm"
             )
         actions += _notify(
-            config, back, "contact", "contact", config.contact_channels, "false_alarm", "false-alarm"
+            config, back, now, "contact", "contact", config.contact_channels, "false_alarm", "false-alarm"
         )
     return back, actions
 
 
-def _on_contact_confirm(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
-    if state.phase is Phase.RELEASED:
-        return state, [Ignored("already released")]
-    if not _contact_may_decide(config, state, now):
-        return state, [Ignored("confirmation before the grace period ended")]
-
+def _on_contact_confirm(
+    config: Config, state: State, event: ContactConfirm, now: datetime
+) -> tuple[State, list[Action]]:
+    refusal = _why_not(config, state, event.episode, now)
+    if refusal:
+        return state, [Ignored(refusal)]
     released = replace(
         state,
         phase=Phase.RELEASED,
@@ -292,23 +353,24 @@ def _on_contact_confirm(config: Config, state: State, now: datetime) -> tuple[St
     for family_id in config.family_ids:
         actions.append(IssueToken(family_id, released.round))
         actions += _notify(
-            config, released, "family", family_id, config.family_channels, "family_release", "release"
+            config, released, now, "family", family_id, config.family_channels, "family_release", "release"
         )
-    actions.append(_checkpoint(config, released, "released"))
     return released, actions
 
 
-def _on_contact_deny(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
-    if state.phase is Phase.RELEASED:
-        return state, [Ignored("already released; only the owner can take it back")]
-    if not _contact_may_decide(config, state, now):
-        return state, [Ignored("denial while no confirmation was being asked for")]
+def _on_contact_deny(
+    config: Config, state: State, event: ContactDeny, now: datetime
+) -> tuple[State, list[Action]]:
+    refusal = _why_not(config, state, event.episode, now)
+    if refusal:
+        return state, [Ignored(refusal)]
     paused = replace(
         state,
         phase=Phase.PAUSED,
         round=state.round + 1,
         phase_since=now,
         alerts_since=None,
+        alert_started_at=None,
         next_alert_at=None,
         next_reminder_at=None,
     )
@@ -318,31 +380,62 @@ def _on_contact_deny(config: Config, state: State, now: datetime) -> tuple[State
 # --- Helpers --------------------------------------------------------------
 
 
+def _why_not(config: Config, state: State, episode: str, now: datetime) -> str | None:
+    """Why the contact's answer does not count, or None if it does."""
+    if state.phase is Phase.RELEASED:
+        return "already released; only the owner can take it back"
+    if state.phase not in (Phase.ALERTING, Phase.AWAITING_CONFIRMATION):
+        return "nobody is being asked right now"
+    if episode != state.episode:
+        return "this answer belongs to another episode"
+    if state.phase is Phase.ALERTING and not _grace_is_over(config, state, now):
+        return "the grace period has not ended"
+    # Still ALERTING is fine here: the tick that notices the end of the 72 hours may be late.
+    return None
+
+
 def _grace_is_over(config: Config, state: State, now: datetime) -> bool:
-    return now >= state.alerts_since + config.grace_period
+    return state.alert_started_at is not None and now - state.alert_started_at >= config.grace_period
 
 
-def _contact_may_decide(config: Config, state: State, now: datetime) -> bool:
-    """True once the grace period has ended, even if the tick that notices it is late."""
-    if state.phase is Phase.AWAITING_CONFIRMATION:
-        return True
-    return state.phase is Phase.ALERTING and _grace_is_over(config, state, now)
+def _active(config: Config, state: State, missed: int, now: datetime) -> State:
+    """A new cycle, with everything about earlier alerts cleared."""
+    return State(
+        phase=Phase.ACTIVE,
+        round=state.round + 1,
+        grid_start=state.grid_start,
+        cycle_ends_at=_cycle_end(config, state, now),
+        last_tick_at=state.last_tick_at,
+        last_seen_at=state.last_seen_at,
+        missed=missed,
+        episode=state.episode,
+        phase_since=state.phase_since if state.phase is Phase.ACTIVE else now,
+    )
+
+
+def _open_cycle(config: Config, state: State, missed: int, now: datetime) -> tuple[State, list[Action]]:
+    opened = _active(config, state, missed, now)
+    return opened, _check_in_notice(config, opened, now)
+
+
+def _cycle_end(config: Config, state: State, asked_at: datetime) -> datetime:
+    return _grid_after(state.grid_start, config.cycle, asked_at + config.cycle - config.late_notice_tolerance)
 
 
 def _start_alerting(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
-    # The grace period starts when the first alert goes out, not when it was due.
     alerting = replace(
         state,
         phase=Phase.ALERTING,
         round=state.round + 1,
+        episode=f"{state.round + 1}-{_stamp(now)}",
         phase_since=now,
         alerts_since=now,
+        alert_started_at=None,
         next_alert_at=now,
         next_reminder_at=None,
     )
-    checkpoint = _checkpoint(config, alerting, "alerting")
     alerting, alerts = _alerts_if_due(config, alerting, now)
-    return alerting, [CancelPending(("owner_check_in",)), *alerts, checkpoint]
+    return alerting, [CancelPending(("owner_check_in",)), *alerts]
 
 
 def _alerts_if_due(config: Config, state: State, now: datetime) -> tuple[State, list[Action]]:
@@ -350,7 +443,7 @@ def _alerts_if_due(config: Config, state: State, now: datetime) -> tuple[State, 
         return state, []
     number = (now - state.alerts_since) // config.alert_interval
     actions = _notify(
-        config, state, "owner", "owner", config.owner_channels, "owner_alert", f"alert-{number}"
+        config, state, now, "owner", "owner", config.owner_channels, "owner_alert", f"alert-{number}"
     )
     upcoming = _grid_after(state.alerts_since, config.alert_interval, now)
     return replace(state, next_alert_at=upcoming), actions
@@ -361,6 +454,7 @@ def _ask_contact(config: Config, state: State, now: datetime) -> list[Action]:
     return _notify(
         config,
         state,
+        now,
         "contact",
         "contact",
         config.contact_channels,
@@ -369,16 +463,17 @@ def _ask_contact(config: Config, state: State, now: datetime) -> list[Action]:
     )
 
 
-def _check_in_notice(config: Config, state: State) -> list[Action]:
+def _check_in_notice(config: Config, state: State, now: datetime) -> list[Action]:
     # A routine check-in uses the owner's first channel. Alerts use all of them.
     return _notify(
-        config, state, "owner", "owner", config.owner_channels[:1], "owner_check_in", "check-in"
+        config, state, now, "owner", "owner", config.owner_channels[:1], "owner_check_in", "check-in"
     )
 
 
 def _notify(
     config: Config,
     state: State,
+    now: datetime,
     role: str,
     recipient: str,
     channels: tuple[str, ...],
@@ -391,14 +486,15 @@ def _notify(
             role=role,
             recipient=recipient,
             template=template,
-            key=f"{config.household_id}:{state.round}:{stage}:{recipient}:{channel}",
+            round=state.round,
+            key=f"{config.household_id}:{state.round}:{stage}:{recipient}:{channel}:{_stamp(now)}",
         )
         for channel in channels
     ]
 
 
-def _checkpoint(config: Config, state: State, reason: str) -> RequestCheckpoint:
-    return RequestCheckpoint(key=f"{config.household_id}:{state.round}:checkpoint", reason=reason)
+def _stamp(now: datetime) -> str:
+    return f"{now:%Y%m%dT%H%M%S%f}"
 
 
 def _grid_after(origin: datetime, period: timedelta, moment: datetime) -> datetime:
@@ -406,6 +502,7 @@ def _grid_after(origin: datetime, period: timedelta, moment: datetime) -> dateti
     return origin + ((moment - origin) // period + 1) * period
 
 
-def _require_aware(now: datetime) -> None:
+def _utc(now: datetime) -> datetime:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
+    return now if now.tzinfo is timezone.utc else now.astimezone(timezone.utc)

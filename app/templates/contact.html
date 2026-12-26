@@ -5,6 +5,7 @@
 {% if state.phase.value == "AWAITING_CONFIRMATION" %}
 <p>{{ profile.owner_name }} has not answered for more than three weeks. Please try to reach them before you choose.</p>
 <form method="post" action="/c/{{ token }}">
+  <input type="hidden" name="episode" value="{{ state.episode }}">
   <button name="answer" value="is_fine">{{ profile.owner_name }} is fine</button>
   <button name="answer" value="cannot_answer" class="serious">{{ profile.owner_name }} cannot answer. Open the binder to the family</button>
 </form>

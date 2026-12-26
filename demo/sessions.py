@@ -17,7 +17,8 @@ from app.messages import render
 from core import ledger
 from core.clock import SimulatedClock, SystemClock
 from core.engine import Engine, Profile, UnknownHousehold
-from core.machine import Config, Event, State, Tick, next_due
+from core.machine import Config, Event, State
+from core.replay import Replay
 from core.outbox import Dispatcher, Outgoing
 from core.store import Store
 
@@ -27,25 +28,6 @@ NAMES = {"owner": "Evelyn", "contact": "Ruth", "daniel": "Daniel"}
 MAX_SKIP = timedelta(days=60)
 KEEP_FOR = timedelta(hours=48)
 MAX_SESSIONS = 500
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS demo_sessions (
-    id TEXT PRIMARY KEY, started_at TEXT NOT NULL, simulated_now TEXT NOT NULL, last_used TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS demo_messages (
-    position INTEGER PRIMARY KEY AUTOINCREMENT,
-    key TEXT NOT NULL UNIQUE,
-    session_id TEXT NOT NULL,
-    at TEXT NOT NULL,
-    channel TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    template TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    body TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS demo_messages_by_session ON demo_messages (session_id);
-"""
-
 
 @dataclass(frozen=True)
 class Message:
@@ -76,8 +58,6 @@ class OnScreenSink:
         self.store, self.clock = store, clock
 
     def deliver(self, message: Outgoing) -> None:
-        if message.channel == "checkpoint":
-            return  # there is no Sprite to checkpoint for a pretend family
         text = render(message.template, message.recipient, PROFILE)
         with self.store.transaction() as db:
             db.execute(
@@ -92,8 +72,6 @@ class OnScreenSink:
 class DemoSessions:
     def __init__(self, path: str | Path) -> None:
         self.store = Store(path, disposable=True)
-        with self.store.reading() as db:
-            db.executescript(SCHEMA)
         self._one_at_a_time = threading.RLock()
 
     def create(self) -> str:
@@ -103,7 +81,9 @@ class DemoSessions:
             self._forget_old_sessions()
             clock = SimulatedClock(start)
             engine = Engine(self.store, clock)
-            engine.enrol(Config(household_id=session_id, family_ids=("daniel",)), PROFILE)
+            engine.enrol(Config(household_id=session_id, family_ids=("daniel",),
+                                owner_channels=("push",), contact_channels=("email",),
+                                family_channels=("email",)), PROFILE)
             with self.store.transaction() as db:
                 db.execute(
                     "INSERT INTO demo_sessions VALUES (?, ?, ?, ?)",
@@ -122,14 +102,7 @@ class DemoSessions:
         with self._one_at_a_time:
             engine, clock = self._open(session_id)
             target = clock.now() + delta
-            while True:
-                due = next_due(*engine.load(session_id))
-                if due is None or due > target:
-                    break
-                clock.advance(max(due - clock.now(), timedelta(0)))
-                engine.handle(session_id, Tick())
-                self._deliver(session_id, clock)
-            clock.advance(target - clock.now())
+            Replay(engine, session_id).tick_until(target, lambda: self._deliver(session_id, clock))
             self._save(session_id, clock)
 
     def send(self, session_id: str, event: Event) -> None:
@@ -171,8 +144,7 @@ class DemoSessions:
 
     def _deliver(self, session_id: str, clock: SimulatedClock) -> None:
         sink = OnScreenSink(self.store, clock)
-        channels = ("push", "email", "checkpoint")
-        Dispatcher(self.store, clock, dict.fromkeys(channels, sink)).run_once(session_id)
+        Dispatcher(Engine(self.store, clock), {"push": sink, "email": sink}).run_once(session_id)
 
     def _save(self, session_id: str, clock: SimulatedClock) -> None:
         with self.store.transaction() as db:

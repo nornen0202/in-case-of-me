@@ -20,10 +20,21 @@ sudo rm -rf /home/sprite/icm.new && mkdir /home/sprite/icm.new
 tar -xf /tmp/icm.tar -C /home/sprite/icm.new
 [ -d /home/sprite/icm-venv ] || python3 -m venv /home/sprite/icm-venv
 /home/sprite/icm-venv/bin/pip install -q fastapi uvicorn jinja2 httpx pypdf python-multipart
-mkdir -p /home/sprite/icm-data
+{prepare_data}
 rm -rf /home/sprite/icm.old; [ ! -d /home/sprite/icm ] || mv /home/sprite/icm /home/sprite/icm.old
 mv /home/sprite/icm.new /home/sprite/icm
 """
+
+
+def setup_script(*, fresh_synthetic=False):
+    # Explicitly requested for a brand new synthetic installation only.
+    prepare = (
+        "(cd /home/sprite/icm.new && ICM_DATA_DIR=/home/sprite/icm-data "
+        "/home/sprite/icm-venv/bin/python -m ops.prepare_synthetic)"
+        if fresh_synthetic else
+        "test -f /home/sprite/icm-data/icm.sqlite && test -f /home/sprite/icm-data/demo.sqlite || exit 2"
+    )
+    return SETUP.format(prepare_data=prepare)
 
 
 def main() -> None:
@@ -33,6 +44,8 @@ def main() -> None:
     parser.add_argument("--fly", default="fly")
     parser.add_argument("--base-url", default="", help="public address, for links in messages")
     parser.add_argument("--public", action="store_true", help="open the address to everyone")
+    parser.add_argument("--fresh-synthetic", action="store_true",
+                        help="prepare an isolated synthetic installation once")
     args = parser.parse_args()
 
     def fly(*rest: str) -> None:
@@ -47,11 +60,13 @@ def main() -> None:
     if '"amount_cents"' not in limit:
         raise SystemExit("No spend limit is set on this Sprite. Set one first.")
 
-    with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as folder:
+    cache = ROOT / ".cache"
+    cache.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as folder:
         archive = Path(folder) / "icm.tar"
         subprocess.run(["git", "archive", "--format=tar", "-o", str(archive), "HEAD"], cwd=ROOT, check=True)
         fly("file", "push", "-s", args.sprite, str(archive), "/tmp/icm.tar")
-    fly("exec", "-s", args.sprite, "--", "sh", "-lc", SETUP)
+    fly("exec", "-s", args.sprite, "--", "sh", "-lc", setup_script(fresh_synthetic=args.fresh_synthetic))
     fly(
         "services", "register", args.sprite, "http", "--port", "8080", "--cwd", "/home/sprite/icm",
         "--env", "ICM_DATA_DIR=/home/sprite/icm-data", "--env", f"ICM_BASE_URL={args.base_url}",
