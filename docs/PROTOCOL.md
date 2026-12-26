@@ -113,3 +113,17 @@ A restore can erase an answer that the owner has given. Two cases were reproduce
 | D, model, with C as fallback | none | 8 of 8 | 0 | 0 | 4 of 4 |
 
   D is chosen. Its model is `nvidia/nemotron-3.5-super-vl:free`: `z-ai/glm-5.3:free` answered 429 twice, and for `google/gemma-4-31b-it:free` no host accepted the parameters we need (404). D needed 12 calls and no fallback. The settings are in `binder/methods.py`.
+
+### 2026-12-27, rules for the one run of the M2 test set, set by the lead and written here before it
+
+The lead scored the tuning results separately with their own answer key, got the same numbers for all four methods, and approved D with C as its fallback.
+
+1. The run uses the answer settings of commit `5dad51b` as they are. Code, settings, threshold, index, model and the wording of the questions do not change. Only this document may change before the run. The result file names the commit of the code that ran.
+2. The 26 questions are asked once each, in the order of their numbers. The numbers and the order are shuffled and mean nothing. The implementer does not get the answer key. The lead does the scoring; the scorer in this repository is not used on this set.
+3. SHA-256 of the lead's answer key: `02df6972dc718b858cfb9c79edef18077899a3fc32fe8be8fd539b38cf2854d8`. It is written down before the run to show that the key was not changed after the results were seen.
+4. `free_model_daily_requests` is read before the run. With fewer than 30 remaining, the run does not start.
+5. After a failed call (429, timeout, trouble at the service) D waits and tries once more, as in the tuning run. If that fails too, C answers and the question is recorded as "call failed". The rule that drops D at 3 such questions does not apply; the run goes on to the end.
+6. If three questions in a row end as "call failed", the run stops there. Questions already asked keep their results and are not asked again. The rest are asked later with the same settings, after the lead has answered. That continues the run and does not repeat it.
+7. Recorded for each question: number, question, answer, every quote, the documents cited, the best search score, whether it was refused, which way answered (D, or C as fallback), whether the call failed, whether the quote check or the form failed, and the model id in the reply. The format is that of the tuning results without `answerable`, `result` and `counts`.
+8. The raw results are committed as `eval/results/m2-test-raw.json`. Nothing about how answers are made is changed after they are seen, not even for an obvious mistake.
+9. The answers for the try-it page are prepared only after the scoring, from the list of questions that the lead sends.
