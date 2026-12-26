@@ -291,7 +291,7 @@ def save(check: str, steps: list[Step], stopped: str | None) -> None:
         "earlier_runs": previous.get("earlier_runs", []) + ([previous["ran_at"]] if previous else []),
         "steps": [asdict(step) for step in steps],
     }
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def render() -> str:
@@ -377,8 +377,8 @@ def main() -> int:
         path = SAVED / f"{args.check}.json"
         record = json.loads(path.read_text(encoding="utf-8"))
         record.update(verdict=args.verdict, note=args.text)
-        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    DOCUMENT.write_text(render(), encoding="utf-8")
+        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+    DOCUMENT.write_text(render(), encoding="utf-8", newline="\n")
     print(f"wrote {DOCUMENT.relative_to(ROOT)}")
     return 0
 

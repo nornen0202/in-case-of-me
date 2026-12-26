@@ -388,7 +388,7 @@ def main() -> int:
     }
     out = args.out or RESULTS / f"m1-{today:%Y%m%d}-seed{args.seed}-n{args.schedules}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(result, indent=2))
     print(f"written to {out}", file=sys.stderr)
     failed = summary["unsafe_releases"] + summary["missed_releases"] + summary["duplicate_deliveries"]
