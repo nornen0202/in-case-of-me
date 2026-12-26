@@ -174,3 +174,31 @@ The known limit, counted apart. The class is decided in code at the moment of th
 Also reported, without a target: ticks that end with a binder open that should be closed, visits blocked because the anchor could not be read, holds because of the anchor, those of them without a restore (the anchor was ahead after a lost reply), confirmations that had to be repeated, missed releases, later releases, and progress lost and not released by the end.
 
 If the version without the anchor shows no violation, the restores were too weak a test, and that is reported. While the simulator was written, it was tried on another seed (99) to find faults in it. The seed above was not run with these settings before this text was committed.
+
+### 2026-12-27, result of M1b
+
+Run on commit `30d29d0`. 1,000 schedules, 2,741 restores. Raw results: `eval/results/m1b-*-20261226-seed20261226-n1000.json`.
+
+| | without the anchor (rules of `1163351`) | with the anchor |
+| --- | --- | --- |
+| **(a) released against the rules** | 1 | **0** |
+| **(b) shown while closed** | 1,758 visits | **0** |
+| **duplicate deliveries** | 0 | **0** |
+| schedules with a violation (a) or (b) | 70 | 0 |
+| known limit: released | not separated | 1 |
+| known limit: shown | not separated | 0 |
+| ticks that end with a binder open that should be closed | 67,459 | 6 |
+| visits blocked because the anchor could not be read | 0 | 330 |
+| holds | 1,845 | 1,876 |
+| ... because of the anchor | 0 | 891 |
+| ... of those without a restore | 0 | 76 |
+| confirmations that had to be repeated | 0 | 20 |
+| missed releases | 0 | 0 |
+| releases that came later because of a hold | 63 | 73 |
+| progress lost and not released by the end | 177 | 181 |
+| released | 261 | 260 |
+
+- **What the anchor changed.** Without it, a restore to a copy made while the binder was open showed the binder again after the owner had closed it, and it stayed open.
+- **The known limit is real.** 145 restores were beyond reach: the owner's return left no trace outside. One of them led to a release. The simulation makes this far more likely than it should be in practice, with a restore in 10% of the weeks and one more placed right before every return of an owner.
+- **The price.** 76 holds had no restore behind them. A reply was lost after the write, so the anchor was ahead of the ledger, and everything started again.
+- M1 was repeated on the same commit, with the anchor code in place but M1's settings: 0 unsafe, 0 missed, 0 duplicate, 269 released, the same as before.

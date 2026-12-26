@@ -8,8 +8,8 @@ The access log stays off because page addresses contain the app's own tokens.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from contextlib import asynccontextmanager
-from datetime import timedelta
+from contextlib import asynccontextmanager, nullcontext
+from datetime import datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from typing import Annotated
@@ -21,15 +21,18 @@ from fastapi.templating import Jinja2Templates
 
 from app.settings import Settings
 from app.inbox import letters
+from app.record import RecordFile
 from binder.desk import Desk
+from binder.recheck import in_words, line_for
 from binder.documents import split
 from binder.sources import LocalFolder
 from core.clock import Clock, SystemClock
-from core.engine import Engine, TokenInfo
-from core.machine import ContactConfirm, ContactDeny, OwnerCheckIn, Phase
+from core.engine import ANCHOR_NOT_REACHED, Engine, TokenInfo
+from core.machine import ContactConfirm, ContactDeny, Ignored, OwnerCheckIn, Phase
 from core.outbox import Dispatcher, Inbox, Sink
 from core.store import Store
-from demo.sessions import KEEP_FOR, MAX_SKIP, PROFILE, DemoSessions
+from demo.sessions import KEEP_FOR, MAX_SKIP, DemoSessions
+from gateway.anchors import PineconeAnchors
 
 HERE = Path(__file__).parent
 DEMO_BINDER = HERE.parent / "demo" / "binder"
@@ -54,11 +57,15 @@ def create_app(
     *,
     clock: Clock | None = None,
     sinks: Mapping[str, Sink] | None = None,
+    anchors: PineconeAnchors | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     clock = clock or SystemClock()
     store = Store(settings.database)
-    engine = Engine(store, clock)
+    # Only for the real household's links. The try-it page has engines of its own, without it.
+    anchors = anchors or PineconeAnchors.from_env()
+    engine = Engine(store, clock, anchors)
+    record = RecordFile(settings.data_dir)
     dispatcher = Dispatcher(engine, {"inbox": Inbox(engine)} if sinks is None else sinks)
     try:
         demo = DemoSessions(settings.demo_database)
@@ -108,7 +115,9 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
-        return pages.TemplateResponse(request, "home.html")
+        last = record.read()
+        rechecked = in_words(last.recheck.get("answers", {}))
+        return pages.TemplateResponse(request, "home.html", {"last": last, "rechecked": rechecked})
 
     # --- The real household. Opening a page changes nothing; only the buttons do. ---
 
@@ -127,9 +136,14 @@ def create_app(
         }
         return pages.TemplateResponse(request, template, context | extra)
 
-    def handle(info: TokenInfo, event, request_id: str) -> None:
-        engine.handle(info.household_id, event, request_id=request_id)
-        dispatcher.run_once(info.household_id)
+    def handle(info: TokenInfo, event, request_id: str) -> list:
+        # A confirmation needs the anchor before it is saved. Everything else is saved first.
+        with anchors.within(6 if isinstance(event, ContactConfirm) else 2) if anchors else nullcontext():
+            _, actions = engine.handle(info.household_id, event, request_id=request_id)
+            dispatcher.run_once(info.household_id)
+            if anchors:
+                engine.catch_up(info.household_id)
+        return actions
 
     @app.get("/o/{token}", response_class=HTMLResponse)
     def owner_page(request: Request, token: str, done: bool = False):
@@ -141,8 +155,8 @@ def create_app(
         return RedirectResponse(f"/o/{token}?done=1", 303)
 
     @app.get("/c/{token}", response_class=HTMLResponse)
-    def contact_page(request: Request, token: str):
-        return household_page(request, "contact.html", holder(token, "contact"))
+    def contact_page(request: Request, token: str, again: bool = False):
+        return household_page(request, "contact.html", holder(token, "contact"), again=again)
 
     @app.post("/c/{token}")
     def contact_answers(
@@ -152,8 +166,9 @@ def create_app(
         event = {"cannot_answer": ContactConfirm(episode), "is_fine": ContactDeny(episode)}.get(answer)
         if event is None:
             raise HTTPException(422)
-        handle(info, event, request_id)
-        return RedirectResponse(f"/c/{token}", 303)
+        actions = handle(info, event, request_id)
+        not_yet = any(isinstance(a, Ignored) and a.reason == ANCHOR_NOT_REACHED for a in actions)
+        return RedirectResponse(f"/c/{token}" + "?again=1" * not_yet, 303)
 
     @app.get("/i/{token}", response_class=HTMLResponse)
     def member_page(request: Request, token: str):
@@ -164,7 +179,16 @@ def create_app(
 
     @app.get("/f/{token}", response_class=HTMLResponse)
     def family_page(request: Request, token: str):
-        return household_page(request, "family.html", holder(token, "family"))
+        info = holder(token, "family")
+        if anchors:
+            with anchors.within(4):
+                shown, _ = engine.family_may_read(info.household_id)
+                if not shown:
+                    engine.catch_up(info.household_id)
+            if not shown:
+                holder(token, "family")  # 404 if the check has just closed the binder
+                return pages.TemplateResponse(request, "not_now.html", status_code=503, headers={"Retry-After": "60"})
+        return household_page(request, "family.html", info)
 
     # --- The try-it page ---
 
@@ -225,6 +249,9 @@ def create_app(
             "questions": desk.questions, "asked": question,
             "reply": desk.ask(question) if question is not None else None,
         }
+        if question is not None and (recheck := record.read().recheck):
+            day = datetime.fromisoformat(recheck["date"])
+            context["rechecked"] = f"{day:%B} {day.day}: {line_for(recheck.get('answers', {}).get(question))}"
         return pages.TemplateResponse(request, "demo_binder.html", context)
 
     return app

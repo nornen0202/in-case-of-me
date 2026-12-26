@@ -1,5 +1,6 @@
 import argparse
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import sys
 import pytest
 
 from ops import verify_platform as vp
-from ops.deploy import SERVED
+from ops.deploy import SERVED, service_environment, tick_command
 
 
 def dry_steps(check):
@@ -18,7 +19,7 @@ def dry_steps(check):
 
 
 def test_every_check_has_a_plan_and_none_keeps_the_sprite_awake():
-    assert list(vp.CHECKS) == list(vp.TITLES) == [f"V{n}" for n in range(1, 9)]
+    assert list(vp.CHECKS) == list(vp.TITLES) == [f"V{n}" for n in range(1, 10)]
     for check in vp.CHECKS:
         commands = [s.command for s in dry_steps(check)]
         assert commands and not any("no-auto-idle" in c or "keep-awake" in c for c in commands)
@@ -70,6 +71,17 @@ def test_records_render_and_a_new_run_clears_the_verdict(tmp_path, monkeypatch):
     assert "| works | Fine. |" in vp.render() and "Python 3.13" in vp.render()
     vp.save("V2", [], "stopped: x")
     assert "ran, not judged yet" in vp.render() and "Earlier runs" in vp.render()
+
+
+def test_only_the_tick_gets_the_model_connection():
+    connections = {"ICM_CONNECTION_PINECONE": "pine-1", "ICM_CONNECTION_OPENROUTER": "open-1", "OTHER": "private"}
+    web, command = service_environment("https://here.example", connections), tick_command(connections)
+    assert "pine-1" in web.values() and "open-1" not in web.values() and "private" not in web.values()
+    assert "pine-1" in command and "open-1" in command and "private" not in command
+    words = shlex.split(command)
+    assert words[-3:] == ["-m", "app.manage", "tick"] and "ICM_DATA_DIR=/home/sprite/icm-data" in words
+    assert any(w.startswith("ICM_GATEWAY_URL_TEMPLATE=http://sprite.internal/") and "{path}" in w for w in words)
+    assert "ICM_GATEWAY_URL_TEMPLATE" not in service_environment("", {}) and "GATEWAY" not in tick_command({})
 
 
 def test_the_deployed_files_are_enough_and_hold_no_expected_answers(tmp_path):

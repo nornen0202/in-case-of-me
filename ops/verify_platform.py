@@ -1,4 +1,4 @@
-"""Runs the platform checks V1 to V8 and writes docs/platform-verification.md.
+"""Runs the platform checks V1 to V9 and writes docs/platform-verification.md.
 
     python -m ops.verify_platform plan                       show every command, run nothing
     python -m ops.verify_platform run V1 --org ORG           run one check
@@ -44,6 +44,7 @@ TITLES = {
     "V6": "Connectors: Box, Pinecone, Deepgram",
     "V7": "Model connector",
     "V8": "Spend limit, sleeping when idle, and reading the usage",
+    "V9": "The end of the ledger kept in Pinecone: times, and what a tick costs with it",
 }
 VERDICTS = ("works", "partly", "fails", "not run")
 
@@ -284,8 +285,20 @@ def v8(run: Runner) -> None:
     run.sprites("recorded usage", "usage", run.sprite, "--json")
 
 
+def v9(run: Runner) -> None:
+    """Needs `python -m ops.deploy` first. Works on a copy of the data and a namespace of its own."""
+    run.sprites("copy the probe", "file", "push", "-s", run.sprite,
+                str(ROOT / "ops" / "probe_anchor.py"), "/tmp/probe_anchor.py", must_work=True)
+    connection = os.environ.get("ICM_CONNECTION_PINECONE", "")
+    if not run.dry and not connection:
+        raise StopCheck("set ICM_CONNECTION_PINECONE")
+    run.inside("10 writes and reads, and 10 ticks with and without it",
+               f"cd /home/sprite/icm && ICM_CONNECTION_PINECONE={connection or 'ID'} PYTHONPATH=."
+               " /home/sprite/icm-venv/bin/python /tmp/probe_anchor.py; rm -rf /tmp/probe_anchor.py")
+
+
 CHECKS: dict[str, Callable[[Runner], None]] = {
-    "V1": v1, "V2": v2, "V3": v3, "V4": v4, "V5": v5, "V6": v6, "V7": v7, "V8": v8,
+    "V1": v1, "V2": v2, "V3": v3, "V4": v4, "V5": v5, "V6": v6, "V7": v7, "V8": v8, "V9": v9,
 }
 
 
@@ -345,7 +358,7 @@ def render() -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Platform checks V1 to V8")
+    parser = argparse.ArgumentParser(description="Platform checks V1 to V9")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("plan")
     runner = commands.add_parser("run")

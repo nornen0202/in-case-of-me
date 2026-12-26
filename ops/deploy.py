@@ -1,19 +1,25 @@
-"""Copies the committed code to the Sprite and starts the web service.
+"""Copies the committed code to the Sprite, starts the web service and sets the hourly tick.
 
     python -m ops.deploy --org ORG [--public]
 
 Only committed files that the service needs go over (`SERVED`), so local data, settings,
 tests and the scorer's expected answers never do. The commit goes along in a file, and
-/healthz repeats it. The service gets no connection: its answers were prepared before
-(ops/prepare_answers.py).
+/healthz repeats it.
+
+Connection ids come from ICM_CONNECTION_PINECONE and ICM_CONNECTION_OPENROUTER on this
+computer and are not printed. Both go to the tick. The web service gets only Pinecone, for
+the end of the ledger (gateway/anchors.py): a visitor can never cause a model call.
 Data on the Sprite lives in /home/sprite/icm-data, outside the code folder.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import shlex
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -21,6 +27,10 @@ SERVED = (
     "app", "binder", "core", "demo", "gateway",
     "ops/__init__.py", "ops/prepare_synthetic.py", "ops/household.example.json",
 )
+DATA = "/home/sprite/icm-data"
+TICK = "hourly-tick"
+GATEWAY = "http://sprite.internal/v1/gateway/{provider}/{connection_id}/{path}"
+PINECONE, OPENROUTER = "ICM_CONNECTION_PINECONE", "ICM_CONNECTION_OPENROUTER"
 SETUP = """
 set -e
 sudo rm -rf /home/sprite/icm.new && mkdir /home/sprite/icm.new
@@ -44,6 +54,22 @@ def setup_script(*, fresh_synthetic=False):
     return SETUP.format(prepare_data=prepare)
 
 
+def service_environment(base_url: str, connections: Mapping[str, str]) -> dict[str, str]:
+    environment = {"ICM_DATA_DIR": DATA, "ICM_BASE_URL": base_url}
+    if connections.get(PINECONE):
+        environment |= {"ICM_GATEWAY_URL_TEMPLATE": GATEWAY, PINECONE: connections[PINECONE]}
+    return {name: value for name, value in environment.items() if value}
+
+
+def tick_command(connections: Mapping[str, str]) -> str:
+    """A schedule has no setting for the environment, so it is part of the command."""
+    environment = service_environment("", connections)
+    if connections.get(OPENROUTER):
+        environment |= {"ICM_GATEWAY_URL_TEMPLATE": GATEWAY, OPENROUTER: connections[OPENROUTER]}
+    settings = " ".join(f"{name}={shlex.quote(value)}" for name, value in environment.items())
+    return f"cd /home/sprite/icm && {settings} /home/sprite/icm-venv/bin/python -m app.manage tick"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--org", required=True)
@@ -59,8 +85,12 @@ def main() -> None:
 
     def fly(*rest: str, quiet: bool = False) -> None:
         head, tail = (rest[: rest.index("--")], rest[rest.index("--") :]) if "--" in rest else (rest, ())
-        subprocess.run([args.fly, "sprites", *head, "-o", args.org, *tail], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL if quiet else None)
+        hidden = subprocess.DEVNULL if quiet else None
+        done = subprocess.run([args.fly, "sprites", *head, "-o", args.org, *tail],
+                              stdin=subprocess.DEVNULL, stdout=hidden, stderr=hidden)
+        if done.returncode:
+            # Without the arguments: they can hold a connection id.
+            raise SystemExit(f"fly sprites {' '.join(rest[:2])} failed with code {done.returncode}.")
 
     # Refuse to put code on a Sprite that could spend without a limit.
     limit = subprocess.run(
@@ -79,17 +109,20 @@ def main() -> None:
                         "HEAD", *SERVED], cwd=ROOT, check=True)
         fly("file", "push", "-s", args.sprite, str(archive), "/tmp/icm.tar")
     fly("exec", "-s", args.sprite, "--", "sh", "-lc", setup_script(fresh_synthetic=args.fresh_synthetic))
-    environment = {
-        "ICM_DATA_DIR": "/home/sprite/icm-data",
-        "ICM_BASE_URL": args.base_url,
-    }
+    environment = service_environment(args.base_url, os.environ)
     fly(
         "services", "register", args.sprite, "http", "--port", "8080", "--cwd", "/home/sprite/icm",
-        "--restart", "always", *(x for k, v in environment.items() if v for x in ("--env", f"{k}={v}")),
+        "--restart", "always", *(x for k, v in environment.items() for x in ("--env", f"{k}={v}")),
         "--", "/home/sprite/icm-venv/bin/uvicorn", "app.main:create_app", "--factory",
         "--host", "0.0.0.0", "--port", "8080", "--no-access-log",
-        quiet=True,
+        quiet=True,  # the reply repeats the connection ids, here and below
     )
+    known = subprocess.run([args.fly, "sprites", "automations", "get", args.sprite, TICK, "-o", args.org],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Three minutes: retries of messages can take 42 seconds and the daily recheck 60.
+    fly("automations", "create" if known.returncode else "update", args.sprite, TICK, "--cron", "0 * * * *",
+        "--exec", "--after", "sleep_if_woken", "--timeout", "3m", "--", "sh", "-c", tick_command(os.environ), quiet=True)
+    print("Connections:", ", ".join(n for n in (PINECONE, OPENROUTER) if os.environ.get(n)) or "none")
     if args.public:
         fly("config", "update", args.sprite, "--url-auth", "public")
     fly("url", args.sprite)

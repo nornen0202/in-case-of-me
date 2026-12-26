@@ -4,6 +4,9 @@
 {% block main %}
 <h1>Hi {{ profile.contact_name }}</h1>
 {% if state.phase.value == "AWAITING_CONFIRMATION" %}
+{% if again %}
+<p class="status" role="status"><strong>The binder is not open yet.</strong> I could not check my records just now, so your answer did not count. Please press the button again in a few minutes.</p>
+{% endif %}
 <p>{{ profile.owner_name }} has not answered for more than three weeks. Please try to reach them before you choose.</p>
 <form method="post" action="/c/{{ token }}">
   {{ parts.request_id() }}

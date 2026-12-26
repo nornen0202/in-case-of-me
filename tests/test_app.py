@@ -1,5 +1,7 @@
 import json
 import re
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from html import unescape
 from itertools import count
@@ -11,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import manage
 from app.main import create_app
+from app.record import RecordFile
 from app.settings import Settings
 from binder.documents import split
 from binder.desk import Desk
@@ -24,7 +27,8 @@ from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
 from demo.sessions import DemoSessions
-from gateway.client import HttpGateway
+from gateway.anchors import PineconeAnchors
+from gateway.client import GatewayError, HttpGateway
 
 T0 = datetime(2027, 1, 4, 9, tzinfo=timezone.utc)
 FRESH = (f"request-{n}" for n in count())
@@ -45,18 +49,18 @@ BUTTONS = json.loads((ROOT / "demo" / "answers.json").read_text(encoding="utf-8"
 
 
 class Home:
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, anchors=None):
         self.settings = Settings(data_dir=tmp_path)
         self.clock = SimulatedClock(T0)
         Store(self.settings.demo_database, disposable=True, create=True).close()
-        self.engine = Engine(Store(self.settings.database, create=True), self.clock)
+        self.engine = Engine(Store(self.settings.database, create=True), self.clock, anchors)
         example = tmp_path / "synthetic.json"
         example.write_text(json.dumps({
             "household_id": "winters", "owner_name": "Example", "contact_name": "Other",
             "family": {"daniel": "Sample"},
         }), encoding="utf-8")
         manage.init(self.engine, example)
-        self.client = TestClient(create_app(self.settings, clock=self.clock), follow_redirects=False)
+        self.client = TestClient(create_app(self.settings, clock=self.clock, anchors=anchors), follow_redirects=False)
 
     def token(self, who):
         role = who if who in ("owner", "contact") else "family"
@@ -302,6 +306,132 @@ def test_a_family_member_finds_the_binder_link_only_while_it_is_open(home):
     press(home.client, f"/o/{home.token('owner')}")
     assert find() is None and home.client.get(link).status_code == 404
     assert "is all right" in home.client.get(f"/i/{member}").text
+
+
+# --- With the copy of the ledger's end outside ---
+
+
+class Outside(PineconeAnchors):
+    """The real time limits, and a store in memory that can fail."""
+
+    def __init__(self):
+        self.kept, self.works = {}, True
+        super().__init__(self)
+
+    def request(self, method, provider, path, *, params=None, json=None, headers=None):
+        if not self.works:
+            raise GatewayError(provider, "HTTP 403", 403)
+        if method == "GET":
+            found = {i: r for i, r in self.kept.items() if i == params["ids"]}
+            return httpx.Response(200, json={"vectors": found})
+        self.kept |= {r["id"]: r for r in json["vectors"]}
+        return httpx.Response(200, json={})
+
+
+@pytest.fixture
+def anchored(tmp_path):
+    outside = Outside()
+    home = Home(tmp_path, outside)
+    home.outside = outside
+    home.engine.catch_up("winters")
+    return home
+
+
+def disk(home):
+    with home.engine.store.reading() as db:
+        return db.serialize()
+
+
+def go_back(home, content):
+    """Restore the disk. Every process starts again after that."""
+    with home.engine.store.reading() as db, closing(sqlite3.connect(":memory:")) as copy:
+        copy.deserialize(content)
+        copy.backup(db)
+    home.engine._agreed.clear()
+    home.client = TestClient(create_app(home.settings, clock=home.clock, anchors=home.outside), follow_redirects=False)
+
+
+def test_a_contact_is_asked_to_press_again_while_the_anchor_is_out_of_reach(anchored):
+    home = anchored
+    home.pass_days(24)
+    url = f"/c/{home.token('contact')}"
+    form = {"answer": "cannot_answer", "episode": home.state().episode, "request_id": "the-same-form"}
+    home.outside.works = False
+    reply = home.client.post(url, data=form)
+    page = home.client.get(reply.headers["location"]).text
+    assert "The binder is not open yet." in page and 'value="cannot_answer"' in page
+    assert home.state().phase is Phase.AWAITING_CONFIRMATION and home.token("daniel") is None
+    home.outside.works = True
+    assert home.client.post(url, data=form).headers["location"] == url
+    assert home.state().phase is Phase.RELEASED
+    assert "not open yet" not in home.client.get(url).text
+
+
+def test_the_owners_answer_counts_even_if_the_anchor_is_out_of_reach(anchored):
+    home = anchored
+    home.pass_days(24)
+    home.outside.works = False
+    assert press(home.client, f"/o/{home.token('owner')}").status_code == 303
+    assert home.state().phase is Phase.ACTIVE and home.state().answered_this_cycle
+
+
+def test_the_family_reads_only_while_the_anchor_fits(anchored):
+    home = anchored
+    home.pass_days(24)
+    press(home.client, f"/c/{home.token('contact')}", answer="cannot_answer", episode=home.state().episode)
+    link = f"/f/{home.token('daniel')}"
+    assert home.client.get(link).status_code == 200
+    home.outside.works = False
+    blocked = home.client.get(link)
+    assert blocked.status_code == 503 and "cannot be shown right now" in blocked.text and "prepared this" not in blocked.text
+    home.outside.works = True
+    assert home.client.get(link).status_code == 200
+    # The owner takes it back, and then the disk goes back to when it was open.
+    copy = disk(home)
+    home.clock.advance(timedelta(minutes=10))
+    press(home.client, f"/o/{home.token('owner')}")
+    assert home.client.get(link).status_code == 404
+    home.clock.advance(timedelta(minutes=10))
+    go_back(home, copy)
+    assert home.state().phase is Phase.RELEASED and home.token("daniel") == link[3:]
+    assert home.client.get(link).status_code == 404
+    assert home.state().phase is Phase.ACTIVE
+    assert home.engine.catch_up("winters") == "same"
+
+
+def test_the_first_page_says_what_the_last_wake_up_did(tmp_path):
+    home = Home(tmp_path)
+    assert "woke up" not in home.client.get("/").text
+    record = RecordFile(tmp_path)
+    manage.tick(home.engine, {"inbox": Inbox(home.engine)}, record=record)
+    page = home.client.get("/").text
+    assert "Mon, Jan 4, 2027, 09:00 UTC. Row 2 of the ledger" in page and "a day it also" not in page
+    record.update(run=record.read().run | {"anchor": "same"},
+                  recheck={"date": "2027-01-04", "answers": {"water": {"result": "same quote"}, "funeral": {"result": "call failed"}}})
+    page = home.client.get("/").text
+    assert "outside this computer says the same" in page and "1 the same as recorded, 1 not checked" in page
+    private = [home.token(who) for who in ("owner", "contact")] + ["winters", "Pinecone", "icm-vault"]
+    assert not [p for p in private if p in page]
+
+
+def test_a_recheck_adds_one_line_and_leaves_the_answer_alone(real_binder, tmp_path):
+    client = real_binder
+    open_binder(client)
+    ask = lambda id: client.get("/demo/binder", params={"question": id}).text
+    before = {b["id"]: ask(b["id"]) for b in BUTTONS}
+    assert not any('id="rechecked"' in page for page in before.values())
+    results = {"water": "same quote", "funeral": "another quote", "funeral-home": "refused again", "late-fee": "call failed"}
+    RecordFile(tmp_path).update(recheck={"date": "2027-01-04", "answers": {k: {"result": v} for k, v in results.items()}})
+    lines = {}
+    for id, page in before.items():
+        found = re.search(r'\n *<p class="note" id="rechecked">(.*?)</p>', now := ask(id))
+        lines[id] = found.group(1)
+        same_spaces = lambda text: re.sub(r"\s+", " ", text)
+        assert same_spaces(now.replace(found.group(0), "")) == same_spaces(before[id])
+    assert lines["water"] == "January 4: asked again, the model chose the same quote."
+    assert "another quote. You see the recorded answer" in lines["funeral"]
+    assert "again found no answer" in lines["funeral-home"]
+    assert lines["late-fee"] == lines["passwords"] == "January 4: this question could not be asked again."
 
 
 # --- The try-it page: preset questions, separate sessions, 30 minutes ---

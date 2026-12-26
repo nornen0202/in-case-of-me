@@ -20,6 +20,7 @@
     </blockquote>
     {% endfor %}
     <p class="note">Prepared beforehand: a language model ({{ reply.written_by }}) read the passages that a search found and answered this.{% if reply.answer.citations %} Plain code then found the quote word for word in the document.{% endif %}</p>
+    {% if rechecked %}<p class="note" id="rechecked">{{ rechecked }}</p>{% endif %}
   </div>
   {% endif %}
 </section>

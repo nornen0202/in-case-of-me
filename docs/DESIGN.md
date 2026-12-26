@@ -4,7 +4,7 @@ In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour t
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 
-**Status, December 27, 2026:** the release logic, storage, the inbox, the try-it page and answers with quotes work on the Sprite. Box is not connected yet.
+**Status, December 27, 2026:** the release logic, storage, the inbox, the anchor, the try-it page and the daily recheck of its answers run on the Sprite. The family's own page says when the binder is open, but does not show documents yet. Asking in your own words was only measured. It is not part of the public service. Box is not connected.
 
 ## The rule that matters most
 
@@ -30,13 +30,39 @@ A confirmation that arrives before the 72 hours are over is written to the ledge
 
 ### When time looks wrong: hold
 
-A Sprite can be restored to an older checkpoint, and its schedule can miss runs. Both can hide an answer that the owner has given. So on every tick and every answer from the contact, the machine first compares the time with what it last recorded. If the clock went back, or if the last tick is more than two hours old, it holds:
+A Sprite can be restored to an older checkpoint, and its schedule can miss runs. Both can hide an answer that the owner has given. Nothing inside the Sprite shows for certain that a restore happened. So on every tick and every answer from the contact, the machine first compares the time with what it last recorded. If the clock went back, or if the last tick is more than two hours old, it holds:
 
 - the missed count goes back to 0 and the phase to `ACTIVE`,
 - the episode, the confirmation form that belongs to it and any family link stop being valid,
 - the gap is written to the ledger, and a new cycle starts.
 
-The owner's and the contact's own links keep working. Going back in time can therefore not open the binder. The price is that every gap can delay a release by up to three weeks and 72 hours. A binder that is already open stays open, because locking the family out at every gap would be worse.
+The owner's and the contact's own links keep working. The price is that every gap can delay a release by up to three weeks and 72 hours. A binder that is already open stays open, because locking the family out at every gap would be worse.
+
+A copy that is less than two hours old shows no gap. The anchor finds those.
+
+### The anchor
+
+The end of the ledger is also kept outside the Sprite: one small record in Pinecone with the row number, the hash of the last row, the phase, the time and an epoch that goes up after every mismatch (`core/anchor.py`, `gateway/anchors.py`). A restore takes the disk back, but not this record. On every tick the app compares the two:
+
+| The anchor is... | What happens |
+| --- | --- |
+| the last row of the ledger | nothing |
+| an earlier row of this ledger | it lags behind, for example after a failed write. It is brought up to date |
+| not in this ledger | mismatch: hold, with the reason "anchor mismatch" in the ledger |
+| gone, although the ledger says there was one | the same |
+| not readable | see below |
+
+A mismatch holds in every phase but one. If both sides say `RELEASED`, the binder stays open and only the epoch goes up. If the disk says `RELEASED` and the anchor does not, the binder closes.
+
+**Steps towards opening need the anchor.** Another missed cycle, `ALERTING`, `AWAITING_CONFIRMATION` and `RELEASED` are saved only after the comparison was fine and the new end was written outside. If that fails, the step is not made and the next tick tries again. When the contact confirms and the anchor cannot be reached within 6 seconds, the binder stays closed, the confirmation is not stored, and the page asks the contact to press again in a moment. The same form still works.
+
+**Steps back never wait for it.** The owner's answer, the contact's "is fine", a hold and closing the binder are saved at once, and the anchor follows when it can.
+
+**The family's link asks every time.** The page opens only if the anchor was read and fits. If it cannot be read, the page says to try again soon and nothing changes. So a restored disk cannot show an open binder in the minutes before the next tick.
+
+The write goes out before the local change is final, so the anchor can be ahead if the process dies or the reply is lost in between. Then the next tick finds a mismatch and starts again from zero, which is late but safe.
+
+The try-it page has no anchor. Its visitors cause no call to any service.
 
 ### Details that are easy to get wrong
 
@@ -59,7 +85,7 @@ The owner's and the contact's own links keep working. Going back in time can the
 
 A scheduled tick that does nothing only saves its time. Every other event becomes a row that carries the hash of the row before it. Editing, removing or reordering an old row breaks the chain, and `python -m app.manage status` says where.
 
-A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. And because the ledger is on the same disk as the state, it cannot prove by itself that the disk was not taken back to an earlier moment.
+A hash chain has limits. It cannot show that rows were cut off the end, and someone who can write to the file could recompute every hash. And because the ledger is on the same disk as the state, it cannot prove by itself that the disk was not taken back to an earlier moment. The anchor is there for that.
 
 ### Opening an existing file
 
@@ -92,7 +118,17 @@ The owner, the contact and each family member have their own page with their own
 
 ## Keys to outside services
 
-There are none on the Sprite. Pinecone and OpenRouter are Fly.io connectors, used when the answers were measured: the code calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header. The web service itself is started without any connection.
+There are none on the Sprite. Services are reached through Fly.io connectors: the code calls a gateway address, and the gateway adds the credential outside the Sprite. `gateway/client.py` refuses to send a request that carries a credential header.
+
+| Connector | Used for | Used by |
+| --- | --- | --- |
+| Pinecone | the anchor | the hourly tick, and the owner's, contact's and family's links of the real household |
+| Pinecone | search in the binder | the daily recheck, and the measurements |
+| OpenRouter, a free model | answers to the preset questions | the daily recheck, and the measurements |
+| Deepgram | tried once each way (V6) | nothing in the app |
+| Box | not connected | nothing |
+
+The web service is started with the Pinecone connection only, so it cannot call a model. Nothing a visitor of the public pages does calls a connector. A test sets both connections and checks that.
 
 ## Questions to the binder
 
@@ -107,6 +143,8 @@ PROTOCOL.md, M2, says how this was chosen from four methods. Only the fictional 
 The check proves that the quoted words are in the document. It does not prove that they answer the question. PROTOCOL.md, M2, measures how often they do.
 
 On the try-it page there are six questions to press and no free text. Their answers are the recorded ones from the measurement, committed in `demo/answers.json` (`ops/prepare_answers.py`), and shown letter by letter, with the Markdown signs of the document. The quotes are looked up in the documents again when the app starts. Pressing a button calls no model and no search service. Asking the binder live is not part of the web service.
+
+**The daily recheck** (`binder/recheck.py`). The first tick of each day (UTC) asks the six questions again, the same way as in the measurement: one search and one model call per question, no second try, 60 seconds for all. It notes whether the model chose the same quote, refused again, or failed. The page shows that in one line under the recorded answer. The recorded answer and quote never change, and the numbers of M2 stay those of the measured version. A question that failed is asked again the next day.
 
 Where the documents come from can be swapped (`binder/sources.py`): a local folder, or a Box folder that the app only ever reads.
 
@@ -123,6 +161,7 @@ Demo data is in a separate database file. A session ends 30 minutes after it was
 - Someone who can write to the Sprite's disk can change the state. The ledger helps to notice it, not to prevent it.
 - The contact can lie. The owner is alerted for at least three days first, and can close the binder at any time, but what the family has already read cannot be unread.
 - The only inbox is inside the app. "Delivered" means that the message is on the owner's page, not that the owner has seen it. The contact is the safeguard.
-- A checkpoint that someone makes by hand while the binder is open will open it again when it is restored. The app makes no checkpoints by itself. The operator makes one, right after a deployment.
-- The operator restores a checkpoint only with the public address closed, checks that the binder is locked, and compares any answer the owner gave in between.
-- A restore to a copy less than two hours old is not noticed, because no gap is visible. An answer given in between is lost.
+- A restore stays unnoticed if the copy is less than two hours old, the owner answered (or the contact said "is fine") after it was made, and nothing written since then reached the anchor. Then that answer left no trace anywhere. It takes a failure of Pinecone and a restore within the same two hours. PROTOCOL.md, M1b, counts how often this happened in the simulation.
+- If the anchor cannot be reached, the binder cannot open and an open one cannot be read until it is back.
+- Whoever can write both to the disk and to the Pinecone index can make them agree.
+- The app makes no checkpoints by itself. The operator makes one right after a deployment, and restores one only with the public address closed.

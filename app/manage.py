@@ -14,17 +14,24 @@ import sys
 import time
 from pathlib import Path
 
+from app.record import RecordFile
 from app.settings import Settings
+from binder.desk import Desk
+from binder.documents import split
+from binder.recheck import CALL_SECONDS, in_words, recheck
+from binder.sources import LocalFolder
 from core import ledger
 from core.clock import SystemClock
 from core.engine import Engine, Profile
-from core.machine import Config, Tick
+from core.machine import Config, Held, Tick
 from core.outbox import Dispatcher, Inbox, Sink
 from core.store import IncompatibleDatabase, Store
 from demo.sessions import DemoSessions
-from demo.sessions import DemoSessions
+from gateway.anchors import PineconeAnchors
+from gateway.client import GatewaySettings, HttpGateway
 
 RETRY_AFTER_SECONDS = (2, 10, 30)
+DEMO = Path(__file__).parent.parent / "demo"
 
 
 def init(engine: Engine, path: Path) -> None:
@@ -33,7 +40,7 @@ def init(engine: Engine, path: Path) -> None:
     engine.enrol(config, Profile(raw["owner_name"], raw["contact_name"], raw["family"], raw.get("addresses", {})))
 
 
-def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep) -> int:
+def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep, record: RecordFile | None = None) -> int:
     """Advance every household and deliver what is waiting. Returns how many messages remain."""
     dispatcher, remaining = Dispatcher(engine, sinks), 0
     for household_id in engine.household_ids():
@@ -45,8 +52,34 @@ def tick(engine: Engine, sinks: dict[str, Sink], sleep=time.sleep) -> int:
             sleep(seconds)
             report = dispatcher.run_once(household_id)
         remaining += report.failed
-        print(f"{household_id}: {state.phase.value}, {len(actions)} action(s), {report.failed} still waiting")
+        outside = engine.catch_up(household_id) if engine.anchors else "not used"
+        held = "".join(f", held: {a.reason}" for a in actions if isinstance(a, Held))
+        print(f"{household_id}: {state.phase.value}, {len(actions)} action(s), {report.failed} still waiting,"
+              f" anchor {outside}{held}")
+        if record:
+            with engine.store.reading() as db:
+                row = db.execute("SELECT max(seq) FROM ledger WHERE household_id = ?", (household_id,)).fetchone()[0]
+            record.update(run={"at": state.last_tick_at.isoformat(), "ledger_row": row, "anchor": outside})
     return remaining
+
+
+def ask_again(folder: Path, record: RecordFile, clock) -> None:
+    """The first tick of a day (UTC) asks the page's questions again (`binder/recheck.py`)."""
+    gateway = GatewaySettings.from_env()
+    today = f"{clock.now():%Y-%m-%d}"
+    if not (gateway.url_template and {"pinecone", "openrouter"} <= set(gateway.connections)):
+        return
+    if record.read().recheck.get("date") == today:
+        return
+    # Written first: if this dies on the way, it is not tried again before tomorrow.
+    record.update(recheck={"date": today, "answers": {}})
+    chunks = [c for d in LocalFolder(DEMO / "binder").documents() for c in split(d)]
+    desk = Desk(DEMO / "answers.json", chunks)
+    answers = recheck(desk, chunks, HttpGateway(gateway, timeout=CALL_SECONDS), clock.now)
+    record.update(recheck={"date": today, "answers": answers})
+    with (folder / "rechecks.jsonl").open("a", encoding="utf-8") as history:
+        history.write(json.dumps({"date": today, "answers": answers}) + "\n")
+    print(f"asked again: {in_words(answers)}")
 
 
 def status(engine: Engine) -> bool:
@@ -87,7 +120,7 @@ def main() -> int:
 
     try:
         settings = Settings.from_env()
-        engine = Engine(Store(settings.database), SystemClock())
+        engine = Engine(Store(settings.database), SystemClock(), PineconeAnchors.from_env())
     except IncompatibleDatabase as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -102,13 +135,16 @@ def _run(args, settings, engine) -> int:
         init(engine, args.household)
         links(engine, settings.base_url)
     elif args.command == "tick":
-        waiting = tick(engine, {"inbox": Inbox(engine)})
+        record = RecordFile(settings.data_dir)
+        waiting = tick(engine, {"inbox": Inbox(engine)}, record=record)
         # After the household: trouble with the try-it page must not stop a check-in.
         demo = DemoSessions(settings.demo_database)
         try:
             demo.forget_old_sessions()
         finally:
             demo.store.close()
+        # Last, because it is slow and nothing depends on it.
+        ask_again(settings.data_dir, record, engine.clock)
         return 1 if waiting else 0
     elif args.command == "status":
         return 0 if status(engine) else 1
