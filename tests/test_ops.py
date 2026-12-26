@@ -92,7 +92,7 @@ def test_the_deployed_files_are_enough_and_hold_no_expected_answers(tmp_path):
     for name in listed:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(vp.ROOT / name, tmp_path / name)
-        assert "required_facts" not in (tmp_path / name).read_text(encoding="utf-8")
+        assert b"required_facts" not in (tmp_path / name).read_bytes()
     code = "import app.main, app.manage, ops.prepare_synthetic"
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
