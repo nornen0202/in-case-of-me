@@ -3,7 +3,7 @@
   "ran_at": "2026-12-26T19:38:35+00:00",
   "stopped": null,
   "verdict": "works",
-  "note": "Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits.",
+  "note": "Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway sometimes needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits.",
   "earlier_runs": [
     "2026-12-26T19:37:32+00:00"
   ],
@@ -28,6 +28,20 @@
       "exit_code": 0,
       "seconds": null,
       "output": "start 20:25:01\nOpenRouter: 200 after 0.16 s, then 0.05 s and 0.06 s\nPinecone, limit 1.5 s: 8 timeouts in a row, the first 200 at 15.3 s, then 0.07 s\nPinecone, limit 40 s: after 15.05 s 502 {\"error\":\"could not resolve the upstream target\"}, then 200 after 0.04 s\n\nThe scheduled tick at 20:00 (version f078990, after about 20 minutes of sleep) could not read the anchor for the same reason.\nTwo more tries after 20 seconds and one after about a minute of sleep got 200 at once."
+    },
+    {
+      "what": "the same at 21:00 UTC, after 28 minutes of sleep, next to the scheduled tick (version f4877f9)",
+      "command": "fly sprites automations create icm-main icm-verify-b --exec ...",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "start 21:00:02\nall three clients: 200 at once, 0.04 to 0.19 s\nThe tick wrote the first anchor: ledger row 3, anchor row 3, same hash. So the slow start did not happen this time."
+    },
+    {
+      "what": "a real restore, with the public address closed (version f4877f9)",
+      "command": "fly sprites checkpoint restore v4 -s icm-main --yes -o ORG",
+      "exit_code": 0,
+      "seconds": null,
+      "output": "21:02:19  checkpoint v4. Real-clock household: ledger row 3, anchor row 3.\n          Test household in a folder and namespace of its own: RELEASED, its family link shows the page (200).\n21:02:25  both owners answer. Real-clock household: row 4. Test household: closed, link 404, anchor row 27.\n21:02:47  restore to v4, done after 4 s. The copy was about 30 seconds old.\n21:02:52  real-clock household: ledger row 3, anchor row 4. Test household: RELEASED on the disk again.\n          Its family link: 404, no page. The visit wrote AnchorHold and closed it.\n22:00:02  next scheduled tick, real-clock household: row 4 AnchorHold, reason \"anchor mismatch\", epoch 2.\n          Afterwards ledger and anchor both end at row 5 with the same hash."
     }
   ]
 }

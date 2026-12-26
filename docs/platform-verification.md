@@ -14,7 +14,7 @@ email addresses, ids and the organization's name are blanked out.
 | V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone (create, upsert, search) and Deepgram (speak, listen) work. Box is not connected, so it was not called. No path limits are set. |
 | V7 | Model connector | works | The gateway reaches OpenRouter. Of three free models, the first answered 429, the second did not take the parameters, the third was used for M2. |
 | V8 | Spend limit, sleeping when idle, and reading the usage | works | Limit $0.80. The Sprite was suspended about half a minute after the last use. |
-| V9 | The end of the ledger kept in Pinecone: times, and what a tick costs with it | works | Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits. |
+| V9 | The end of the ledger kept in Pinecone: times, and what a tick costs with it | works | Write 0.16 s, read 0.03 s (medians). Reads showed a written value after 0.3 s, at most 0.7 s, and never an older one after it. The anchor adds about 0.05 s to a tick, but after a long sleep the gateway sometimes needs about 15 s to find Pinecone. 720 ticks a month need about 1,500 reads and 25 writes, about 0.1% of Pinecone's free limits. |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
 
@@ -450,4 +450,27 @@ Pinecone, limit 40 s: after 15.05 s 502 {"error":"could not resolve the upstream
 
 The scheduled tick at 20:00 (version f078990, after about 20 minutes of sleep) could not read the anchor for the same reason.
 Two more tries after 20 seconds and one after about a minute of sleep got 200 at once.
+```
+
+**the same at 21:00 UTC, after 28 minutes of sleep, next to the scheduled tick (version f4877f9)**
+
+```text
+$ fly sprites automations create icm-main icm-verify-b --exec ...
+start 21:00:02
+all three clients: 200 at once, 0.04 to 0.19 s
+The tick wrote the first anchor: ledger row 3, anchor row 3, same hash. So the slow start did not happen this time.
+```
+
+**a real restore, with the public address closed (version f4877f9)**
+
+```text
+$ fly sprites checkpoint restore v4 -s icm-main --yes -o ORG
+21:02:19  checkpoint v4. Real-clock household: ledger row 3, anchor row 3.
+          Test household in a folder and namespace of its own: RELEASED, its family link shows the page (200).
+21:02:25  both owners answer. Real-clock household: row 4. Test household: closed, link 404, anchor row 27.
+21:02:47  restore to v4, done after 4 s. The copy was about 30 seconds old.
+21:02:52  real-clock household: ledger row 3, anchor row 4. Test household: RELEASED on the disk again.
+          Its family link: 404, no page. The visit wrote AnchorHold and closed it.
+22:00:02  next scheduled tick, real-clock household: row 4 AnchorHold, reason "anchor mismatch", epoch 2.
+          Afterwards ledger and anchor both end at row 5 with the same hash.
 ```
