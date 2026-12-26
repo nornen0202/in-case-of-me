@@ -1,9 +1,13 @@
 import argparse
 import json
+import shutil
+import subprocess
+import sys
 
 import pytest
 
 from ops import verify_platform as vp
+from ops.deploy import SERVED
 
 
 def dry_steps(check):
@@ -23,7 +27,7 @@ def test_every_check_has_a_plan_and_none_keeps_the_sprite_awake():
 def test_the_spend_limit_is_set_right_after_creating_the_sprite():
     commands = [s.command for s in dry_steps("V1")]
     created = next(i for i, c in enumerate(commands) if "sprites create" in c)
-    assert "spend-limit set icm-main 3" in commands[created + 1]
+    assert "spend-limit set icm-main 0.80" in commands[created + 1]
 
 
 def test_the_test_schedule_is_always_deleted():
@@ -39,6 +43,13 @@ def test_secrets_are_blanked_out(secret):
     shown = vp.redact(f"before {secret} after at my-org", "my-org")
     assert secret not in shown and secret.split("_")[-1] not in shown
     assert shown.startswith("before") and shown.endswith("ORG")
+
+
+def test_ids_and_this_computers_folders_are_blanked_out():
+    assert vp.redact("ID:         nAbC123xyz\nStatus: running") == "ID:         [id]\nStatus: running"
+    assert vp.redact("12-0a1b2c3d-0000-1111-2222-0a1b2c3d4e5f") == "[org id]"
+    shown = vp.redact(f"push {vp.ROOT / 'ops' / 'x.py'} and {vp.Path.home() / 'y'}")
+    assert str(vp.ROOT) not in shown and str(vp.Path.home()) not in shown and "x.py" in shown
 
 
 def test_wake_summary_leaves_out_requests_that_found_it_awake():
@@ -59,3 +70,17 @@ def test_records_render_and_a_new_run_clears_the_verdict(tmp_path, monkeypatch):
     assert "| works | Fine. |" in vp.render() and "Python 3.13" in vp.render()
     vp.save("V2", [], "stopped: x")
     assert "ran, not judged yet" in vp.render() and "Earlier runs" in vp.render()
+
+
+def test_the_deployed_files_are_enough_and_hold_no_expected_answers(tmp_path):
+    listed = subprocess.run(
+        ["git", "ls-files", "--", *SERVED], cwd=vp.ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert not [f for f in listed if f.startswith((".", "data", "eval", "tests", "docs"))]
+    for name in listed:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(vp.ROOT / name, tmp_path / name)
+        assert "required_facts" not in (tmp_path / name).read_text(encoding="utf-8")
+    code = "import app.main, app.manage, ops.prepare_synthetic"
+    done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr

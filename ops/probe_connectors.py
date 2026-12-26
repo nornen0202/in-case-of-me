@@ -80,14 +80,14 @@ def pinecone():
     _, raw = call("list indexes", "GET", f"{base}/indexes", headers=version, show=600)
     indexes = parsed(raw).get("indexes") or []
     if not indexes:
-        spec = {"name": "icm-probe", "cloud": "aws", "region": "us-east-1",
+        spec = {"name": "icm-vault", "cloud": "aws", "region": "us-east-1",
                 "embed": {"model": "llama-text-embed-v2", "field_map": {"text": "text"}}}
-        status, raw = call("create an index that embeds text", "POST", f"{base}/indexes/create-for-model", spec, headers=version)
+        status, raw = call("create an index that embeds text", "POST", f"{base}/indexes/create-for-model", spec, headers=version, show=1500)
         if status not in (200, 201):
             return
         indexes = [parsed(raw)]
         time.sleep(15)
-    index = indexes[0]
+    index = next((i for i in indexes if i.get("name") == "icm-vault"), indexes[0])
     print("    index:", index.get("name"), "| embeds text:", bool(index.get("embed")))
     record = json.dumps({"_id": "probe-1", "text": "The spare key is in the blue envelope."}).encode() + b"\n"
     query = {"query": {"inputs": {"text": "Where is the key?"}, "top_k": 1}}
