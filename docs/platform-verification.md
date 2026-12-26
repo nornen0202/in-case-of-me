@@ -7,12 +7,12 @@ email addresses, ids and the organization's name are blanked out.
 | Check | Subject | Result | Note |
 | --- | --- | --- | --- |
 | V1 | flyctl on Windows, and creating the Sprite on the Free plan | works | The Sprite was created on the Free plan without a card, with a spend limit right after. |
-| V2 | Python and tools inside the Sprite | works | Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log. |
+| V2 | Python and tools inside the Sprite | works | Python 3.14 is there. The app's tests passed inside the Sprite (d36ef79), except one whose own timing was wrong. That test was corrected and passed three times there on 1163351. |
 | V3 | Service, public address and wake time (M3) | works | 20 of 20 requests to the sleeping Sprite succeeded. Median 2.0 s, longest 2.4 s, seen from the developer's computer. |
 | V4 | Scheduled run on a sleeping Sprite | works | The hourly schedule woke the suspended Sprite on time and the tick took about 2 seconds. |
 | V5 | Checkpoints: time to create and restore, and creating one from inside | works | Create 2.3 s, restore 4.2 s. A restore can be guessed from inside, but no documented field says that one happened. |
-| V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone works: create, upsert, search. Deepgram and Box have not been called. |
-| V7 | Model connector | partly | The gateway reaches OpenRouter. The first free model answered 429. |
+| V6 | Connectors: Box, Pinecone, Deepgram | partly | Pinecone (create, upsert, search) and Deepgram (speak, listen) work. Box is not connected, so it was not called. No path limits are set. |
+| V7 | Model connector | works | The gateway reaches OpenRouter. Of three free models, the first answered 429, the second did not take the parameters, the third was used for M2. |
 | V8 | Spend limit, sleeping when idle, and reading the usage | works | Limit $0.80. The Sprite was suspended about half a minute after the last use. |
 
 ## V1. flyctl on Windows, and creating the Sprite on the Free plan
@@ -323,6 +323,23 @@ curl "http://sprite.internal/v1/gateway/pinecone/[connection id]/indexes/your-in
     {"error":"endpoint is not supported by the Pinecone connector"}
 [403] add text (guess: base + index host): 0.01s, 63 bytes
     {"error":"endpoint is not supported by th
+```
+
+**speech, both ways (added 2026-12-26T18:54Z)**
+
+```text
+$ POST v1/speak (aura-2-thalia-en), then POST v1/listen (nova-3) with that sound, through the gateway
+said: Where is the main water shut-off?
+speak: HTTP 200, 97964 bytes of wav, 1.2 s
+listen: HTTP 200, 0.4 s
+heard: Where is the main water shut off?
+```
+
+**limiting a connector to some paths**
+
+```text
+$ read in the Sprites documentation, not tried
+The access policy can hold allowed and blocked paths, exact or ending in /*. They are not in the dashboard, only in the Connectors API, which needs an organization token. flyctl has only 'connectors find' and 'connectors list'. No token was made for this, so no path limit is set.
 ```
 
 ## V7. Model connector

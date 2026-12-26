@@ -3,7 +3,7 @@
   "ran_at": "2026-12-26T13:37:35+00:00",
   "stopped": null,
   "verdict": "works",
-  "note": "Python 3.14 is there. The app's tests passed inside the Sprite, except one whose own timing was wrong; see the build log.",
+  "note": "Python 3.14 is there. The app's tests passed inside the Sprite (d36ef79), except one whose own timing was wrong. That test was corrected and passed three times there on 1163351.",
   "earlier_runs": [],
   "steps": [
     {

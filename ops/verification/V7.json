@@ -2,8 +2,8 @@
   "check": "V7",
   "ran_at": "2026-12-26T17:47:30+00:00",
   "stopped": null,
-  "verdict": "partly",
-  "note": "The gateway reaches OpenRouter. The first free model answered 429.",
+  "verdict": "works",
+  "note": "The gateway reaches OpenRouter. Of three free models, the first answered 429, the second did not take the parameters, the third was used for M2.",
   "earlier_runs": [],
   "steps": [
     {
