@@ -2,7 +2,9 @@
 {% block title %}Check in{% endblock %}
 {% block main %}
 <h1>Hi {{ profile.owner_name }}</h1>
-{% if done %}
+{% if awaiting_owner %}
+<p role="status">전환 후 잠긴 상태입니다. 아래 버튼을 눌러 본인을 다시 확인해야 새 주기와 지정인 접근이 시작됩니다.</p>
+{% elif done %}
 <p role="status"><strong>Got it. You are checked in.</strong> The next check-in is on {{ state.cycle_ends_at | moment }} UTC.</p>
 {% else %}
 <p>{{ phase_text[state.phase] }}.</p>
