@@ -246,5 +246,6 @@ The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The la
 | `storage_ingress_bytes`, `storage_egress_bytes` | 364,860,848, 117,461,464 |
 
 - **How late the readings are.** The quantities were 49 seconds behind. The dollars were an estimate more than two hours old, from before the last deployment. How often Fly.io renews the estimate is not known. So the dollars are read again from outside until an estimate from after the start is there, and at the end the same way, and each is written down with its own time.
+- Read again at 02:25:57 UTC: still 7 cents and the same estimate from 00:05:43. The quantities from the start until 02:24:30 were 0 CPU seconds and 0 memory, so the Sprite was asleep.
 - The dollars come in whole cents. The quantities are read at both ends too, and their difference is reported next to the dollars.
 - The billing page showed $0.00 on 2026-12-26 at about 22:00 UTC, when `flyctl` said $0.06. Why is not known.
