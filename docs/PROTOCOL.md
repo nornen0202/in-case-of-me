@@ -220,3 +220,31 @@ M4 asks for at least 48 hours of normal operation. There will not be 48 hours wi
 - The number of scheduled wake-ups in the stretch is taken from the agent's own record and reported with it.
 
 The reading from Fly.io is the result. The time asleep that the app shows is not used for it.
+
+### 2026-12-27, M4b: the start
+
+The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The last deployment was at 01:19 UTC, the last visit of ours at 02:03:14 and the last command inside the Sprite at 02:03:34. Both commands run on our own computer and do not wake the Sprite.
+
+`fly sprites spend-limit icm-main --json`, read between 02:12:35 and 02:12:44 UTC:
+
+| Reading | Value |
+|---|---|
+| `month_spend_cents` | 7 |
+| `spend_estimated_at` | 2026-12-27 00:05:43 UTC |
+
+`fly sprites usage icm-main --start 2026-12-01T00:00:00Z --json`, up to 02:12:48 UTC:
+
+| Reading | Value |
+|---|---|
+| `last_recorded_at` | 2026-12-27 02:11:59 UTC |
+| `cpu_time_sec` | 585.967 |
+| `reserved_memory_byte_sec` | 5,942,842,269,696 |
+| `hot_storage_byte_sec` | 1,152,456,677,013 |
+| `storage_byte_sec` | 4,583,570,970,480 |
+| `storage_read_requests`, `storage_write_requests`, `storage_delete_requests` | 960, 7,389, 100 |
+| `network_ingress_bytes`, `network_egress_bytes` | 17,002,802, 4,870,224 |
+| `storage_ingress_bytes`, `storage_egress_bytes` | 364,860,848, 117,461,464 |
+
+- **How late the readings are.** The quantities were 49 seconds behind. The dollars were an estimate more than two hours old, from before the last deployment. How often Fly.io renews the estimate is not known. So the dollars are read again from outside until an estimate from after the start is there, and at the end the same way, and each is written down with its own time.
+- The dollars come in whole cents. The quantities are read at both ends too, and their difference is reported next to the dollars.
+- The billing page showed $0.00 on 2026-12-26 at about 22:00 UTC, when `flyctl` said $0.06. Why is not known.
