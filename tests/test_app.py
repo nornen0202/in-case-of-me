@@ -586,6 +586,8 @@ def test_pressing_the_buttons_calls_no_model_and_no_search(tmp_path, monkeypatch
     open_binder(client)
     for button in BUTTONS:
         assert client.get("/demo/binder", params={"question": button["id"]}).status_code == 200
+    for form in ("checkpoint", {"action": "save"}), ("act", {"action": "check_in"}), ("checkpoint", {"action": "restore"}), ("show", {}), ("restart", {}):
+        assert press(client, f"/demo/{form[0]}", **form[1]).status_code == 303
     assert calls == []
     with pytest.raises(httpx.ConnectError):  # the trap does catch a call
         httpx.get("http://gateway.example/")

@@ -10,7 +10,9 @@ from tests.test_app import Home, press
 
 ROOT = Path(__file__).parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-LINKS = [link for link in re.findall(r"\]\(([^)]+)\)", README) if not link.startswith("http")]
+# [words](address "title"). A link to a test names the test in its title.
+TITLED = re.findall(r'\]\(([^)\s]+)(?: "([^"]*)")?\)', README)
+LINKS = [link for link, _ in TITLED if not link.startswith("http")]
 
 
 def anchors(path):
@@ -24,6 +26,14 @@ def test_every_link_leads_somewhere(link):
     path, _, heading = link.partition("#")
     assert (ROOT / path).exists()
     assert not heading or heading in anchors(ROOT / path)
+
+
+def test_every_test_that_the_readme_relies_on_is_there():
+    named = [(link, title) for link, title in TITLED if link.startswith("tests/")]
+    assert len(named) == README.count("](tests/") >= 3
+    for link, title in named:
+        code = (ROOT / link).read_text(encoding="utf-8")
+        assert title and re.search(rf"^def {re.escape(title)}\(", code, re.M), (link, title)
 
 
 def test_the_pictures_are_small():

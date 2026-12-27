@@ -41,7 +41,7 @@ Open [the try-it page](https://icm-main-camer.sprites.app/demo). You get your ow
 | Pinecone | Search in the binder | In the daily recheck | The six questions. The made-up papers are stored there too |
 | OpenRouter, a free model | Asks the six questions again | Once a day, and once more for those that failed | The six questions and passages from the made-up papers |
 
-A visitor's click on the public pages calls none of them. The web service does not even have the model's connection, and [a test](tests/test_public_access.py) checks that no call goes out.
+A visitor's click on the public pages calls none of them. Tests press the buttons of [the try-it page](tests/test_app.py "test_pressing_the_buttons_calls_no_model_and_no_search") and open [the proof page](tests/test_proof.py "test_the_page_calls_no_connector") and check that no call goes out. The web service does not even get the model's connection ([test](tests/test_ops.py "test_only_the_tick_gets_the_model_connection")).
 
 Deepgram was only tried, and Box is not connected.
 

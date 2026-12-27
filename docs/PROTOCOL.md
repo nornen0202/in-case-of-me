@@ -223,7 +223,7 @@ The reading from Fly.io is the result. The time asleep that the app shows is not
 
 ### 2026-12-27, M4b: the start
 
-The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The last deployment was at 01:19 UTC and the last command inside the Sprite at 02:03:34. The lead looked at the public pages until shortly before the start; the exact time was not noted. The two commands below run on our own computer and do not go to the Sprite.
+The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The last deployment was at 01:19 UTC and the last command inside the Sprite at 02:03:34. The lead's last visit to the public pages was at about 02:09 UTC, between 02:08:53 and 02:11:08. The two commands below run on our own computer and do not go to the Sprite.
 
 `fly sprites spend-limit icm-main --json`, read between 02:12:35 and 02:12:44 UTC:
 
@@ -245,7 +245,29 @@ The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The la
 | `network_ingress_bytes`, `network_egress_bytes` | 17,002,802, 4,870,224 |
 | `storage_ingress_bytes`, `storage_egress_bytes` | 364,860,848, 117,461,464 |
 
-- **How late the readings are.** The quantities were 49 seconds behind. The dollars were an estimate more than two hours old, from before the last deployment. How often Fly.io renews the estimate is not known. So the dollars are read again from outside until an estimate from after the start is there, and at the end the same way, and each is written down with its own time.
+- **How late the readings are.** The quantities were 49 seconds behind. The dollars were an estimate more than two hours old, from before the last deployment. How often Fly.io renews the estimate is not known. So every reading of the dollars is written down with the time of its estimate, and nobody waits for a newer one.
 - Read again at 02:25:57 UTC: still 7 cents and the same estimate from 00:05:43. The quantities from the start until 02:24:30 were 0 CPU seconds and 0 memory, so the Sprite was asleep.
 - The dollars come in whole cents. The quantities are read at both ends too, and their difference is reported next to the dollars.
 - The billing page showed $0.00 on 2026-12-26 at about 22:00 UTC, when `flyctl` said $0.06. Why is not known.
+
+### 2026-12-27, M4b: how the end is read, decided by the lead before the final reading
+
+The stretch ends when the lead says so, more than 24 hours after the start. The final reading is made right after that, before anyone touches the Sprite. Three values are reported.
+
+1. **The usage in the stretch.** The difference of every quantity of `fly sprites usage` between the two ends, with `last_recorded_at` of both. This is the value that fits the stretch exactly.
+2. **That usage at Fly.io's published prices,** and the same for 30 days, with the address of the price list and the day it was read. A quantity without a published price is not multiplied, and the result says so.
+   - A check: the same prices times the whole month's usage at the end, next to the month's amount that Fly.io shows. If the two differ by more than 30%, value 2 is not used as a result, and the difference is reported as it is.
+3. **The amount that Fly.io shows,** in cents, at both ends, each with the time of its estimate. The estimate of the first reading (00:05:43 UTC) is older than the deployment at 01:19. So this difference is given only as an upper limit, with one deployment and the visits before the start mixed in.
+
+- If the estimate at the end is older than the end, nobody waits for a new one. Its time is written down, and that is the reading.
+- The projection to 30 days assumes no visits, as much stored as in the stretch, one wake-up an hour and one recheck a day.
+- The numbers of wake-ups and rechecks come from the agent's own record, as decided before.
+
+**Known before the final reading.** The price list was read on 2026-12-27 at 02:33 UTC: <https://fly.io/pricing/>. CPU $0.0385 per CPU-hour, memory $0.021875 per GiB-hour, hot storage $0.000683 and cold storage $0.000027 per GiB-hour. Network traffic of Sprites is not billed (<https://fly.io/sprites/>), and no price is given for storage requests. With these prices the usage comes to about half of what `flyctl` shows, at both earlier readings that can be compared:
+
+| Usage up to | At the published prices | Shown by `flyctl` |
+|---|---|---|
+| 2026-12-26 18:49 UTC | $0.013 | $0.03 |
+| 2026-12-27 00:05 UTC, the time of the estimate | $0.034 | $0.07 |
+
+So the check in value 2 would fail today. Why the two differ is not known. `flyctl` marks the usage as partial, and it reports reserved memory, while the price is for memory actually used. That would make the first column too high, not too low.
