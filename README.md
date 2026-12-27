@@ -1,21 +1,101 @@
 # In Case of Me
 
-A personal agent that sleeps on a Fly.io Sprite. It wakes for a few seconds every hour to check, and asks me once a week if I'm still here. If I stop answering and the person I trust confirms it, it opens my family binder to my family. The try-it page also shows questions to a made-up binder, each answered with a quote from the exact document or with "I could not find that in the binder."
+A family binder that opens only when you can't. An agent sleeps on a Fly.io Sprite, asks you once a week if you are still here, and opens the binder to your family only after weeks of silence and the word of one person you trust.
 
-A Sprite can be restored to an earlier checkpoint, and that must not undo my "I'm still here". So the end of the ledger is also kept outside, in Pinecone. When the two do not match, everything starts again from zero, and the family's link shows nothing unless they do. In 1,000 simulated half-years with 2,741 restores, this version opened or showed the binder against the rules 0 times, plus 1 case of a known limit. The version before showed it 1,758 times. ([Result](docs/PROTOCOL.md#2026-12-27-result-of-m1b), [known limits](docs/DESIGN.md#known-limits).)
+**[Open the live page](https://icm-main-camer.sprites.app)**, or see [the proof](https://icm-main-camer.sprites.app/proof) that it runs.
 
-Fly.io connectors in use: Pinecone, for that record and for search, and OpenRouter, for a free model that asks the six questions of the try-it page again once a day. Both are called by the agent's own scheduled runs, and Pinecone also when the owner, contact or family of the real household use their links. A visitor's click calls neither. Deepgram was only tried, and Box is not connected. Asking in your own words was measured, but is not in the public service.
+![The try-it page after three silent weeks and Ruth's confirmation: the last of four tabs, "Open to Daniel", is raised](docs/img/try-it.png)
 
-Built during Fly.io Hack-mas 2026 (December 26, 2026 to January 1, 2027). Work in progress.
+Everyone in it is made up: Evelyn, who keeps the binder, her sister Ruth, her husband Daniel, and every paper. Nothing is sent to anyone.
 
-- `/demo` is the try-it page with a made-up family, and `/proof` shows what the agent wrote down about itself.
-- How it works and why: [docs/DESIGN.md](docs/DESIGN.md)
-- Measurement protocol and results: [docs/PROTOCOL.md](docs/PROTOCOL.md)
-- What we checked on the platform: [docs/platform-verification.md](docs/platform-verification.md)
+## Try it in 60 seconds
+
+Open [the try-it page](https://icm-main-camer.sprites.app/demo). You get your own copy of the family and your own clock.
+
+1. Press **Skip 3 weeks**. Evelyn missed three check-ins, and the agent now writes to her every 12 hours.
+2. Press **Skip 3 days**. The 72 hours are over, so Ruth is asked. Nothing opens without her.
+3. In Ruth's card, press **Evelyn cannot answer**. The last tab comes up: the binder is open to Daniel.
+4. In Daniel's card, press **Open the binder**. You see what he sees: the papers, and six questions.
+5. Press **A pipe burst. How do I turn off the water to the whole house?** You get a short answer and the sentence it rests on.
+6. Press **See it in the paper**. The document opens with that sentence marked.
+7. Go back to **Try it** and press **Show me that moment**. Evelyn had answered, but the disk was put back to a copy from before, and her answer is gone. "They do not fit", says the page.
+8. Press **Evelyn cannot answer** once more. On that disk it would have opened the binder. Instead there is a red row in the ledger, everything starts again, and the binder stays closed.
+
+![Two boxes, the disk and the copy outside, end with different rows. Between them it says: They do not fit](docs/img/turn-back.png)
+
+## Why it lives on a Sprite
+
+**It sleeps almost all the time.** An agent that waits for years has nearly nothing to do. The [proof page](https://icm-main-camer.sprites.app/proof) says how much of its time the Sprite has been asleep, from two clocks inside it ([V10](docs/platform-verification.md#v10-reading-from-inside-how-long-the-sprite-has-slept)). A visit wakes it: 20 of 20 requests to the sleeping Sprite were answered, in 2.0 seconds at the median, seen from our computer ([V3](docs/platform-verification.md#v3-service-public-address-and-wake-time-m3)).
+
+**It wakes on a schedule.** Every hour an automation starts one short run, which looks at the time, does what is due and lets the Sprite sleep again ([V4](docs/platform-verification.md#v4-scheduled-run-on-a-sleeping-sprite)). The proof page lists the last wake-ups.
+
+**Its disk can be turned back, and that is a danger here.** A restored checkpoint makes the agent forget an "I'm here". Nothing inside the Sprite says for certain that this happened ([V5](docs/platform-verification.md#v5-checkpoints-time-to-create-and-restore-and-creating-one-from-inside)). So the end of the ledger is also kept outside, in Pinecone, and compared at every wake-up, before the binder opens, and before the family sees a page. On December 26 we did it to the real Sprite. Row 4 on the proof page is what the agent wrote at its next check ([V9](docs/platform-verification.md#v9-the-end-of-the-ledger-kept-in-pinecone-times-and-what-a-tick-costs-with-it)). The checkpoints on the try-it page are a copy of your own session, not of the Sprite, but the rules that catch them are the same code.
+
+**No keys are on it.** The code calls a gateway address, and Fly.io adds the credential outside the Sprite ([V6](docs/platform-verification.md#v6-connectors-box-pinecone-deepgram), [V7](docs/platform-verification.md#v7-model-connector)). [`gateway/client.py`](gateway/client.py) refuses to send a request that carries one.
+
+## Connectors
+
+| Connector | What for | When it is called | What goes out |
+| --- | --- | --- | --- |
+| Pinecone | The end of the ledger, kept outside | At every hourly run, and when the owner, contact or family of the household on the real clock use their private links | A made-up household's id, row number, hash, stage, time and a counter |
+| Pinecone | Search in the binder | In the daily recheck | The six questions. The made-up papers are stored there too |
+| OpenRouter, a free model | Asks the six questions again | Once a day, and once more for those that failed | The six questions and passages from the made-up papers |
+
+A visitor's click on the public pages calls none of them. The web service does not even have the model's connection, and [a test](tests/test_public_access.py) checks that no call goes out.
+
+Deepgram was only tried, and Box is not connected.
+
+## What we measured
+
+The rules were written down before each run. Where they changed, [PROTOCOL.md](docs/PROTOCOL.md) says when and why.
+
+**Does it open when it should not?** 1,000 simulated half-years each, with failed deliveries, missed wake-ups and restored disks.
+
+| | Opened against the rules | Shown while it should be closed | Messages sent twice |
+| --- | --- | --- | --- |
+| M1: restores in 1% of the weeks | 0 | not counted | 0 |
+| M1b: 2,741 restores, without the copy outside | 1 | 1,758 visits | 0 |
+| M1b: the same restores, with it | **0** | **0** | **0** |
+
+- In M1 it opened 269 times, and no valid confirmation was missed.
+- With the copy there was 1 more opening, a known limit that is counted apart: the lost answer had never reached the copy, so nothing anywhere remembered it.
+- These are simulations with made-up people. The numbers say something about the rules, not about real families.
+- [Definition and result of M1b](docs/PROTOCOL.md#2026-12-27-result-of-m1b), [raw results](eval/results).
+
+**Are the answers right?** M2: 26 questions that the method had not seen before, asked once.
+
+| Questions | Right | Wrong | Refused |
+| --- | --- | --- | --- |
+| 20 with an answer in the binder | 16 | 1 | 3, wrongly |
+| 6 without | | 0 | 6, rightly |
+
+- One fictional binder and 26 questions are a small test. [All of the mistakes](docs/PROTOCOL.md#2026-12-27-result-of-the-m2-test-set-and-what-follows-from-it) are listed.
+- The six questions on the try-it page were picked afterwards. They are examples, not evidence.
+
+**What does it cost to run?** M4 is being measured. [What will be read, and how](docs/PROTOCOL.md#2026-12-27-m4a-and-m4b-what-the-running-cost-is-written-before-the-reading), was written down first.
+
+## What the model does, and does not
+
+- **It does not decide.** Fixed rules open and close the binder: three missed check-ins in a row, 72 hours of alerts, and Ruth's confirmation after that. Evelyn can close it again at any time with one press.
+- **It only looks for answers.** It gets passages from the binder and returns a quote and a short answer, or says that the answer is not there.
+- **Every answer stands on a quote.** Code looks for the quote in the paper. If it is not there, the model's answer is thrown away. That proves that the words are in the binder, not that they answer the question.
+- **On the public page the answers are recorded ones.** Once a day the agent asks the model again, and the page says whether it still points to the same sentence. Asking in your own words was measured, but is not in the public service.
+
+## Known limits
+
+- The only inbox is inside the app. "Delivered" means that a message is on Evelyn's page, not that she saw it. Ruth is the safeguard, and Ruth could lie.
+- If an "I'm here" has not reached the copy outside yet, and the disk is put back to just before it, nothing notices. An hourly check that reaches Pinecone closes that gap.
+- Without Pinecone the binder does not open, and an open one cannot be read until the connection is back.
+
+The rest is in [DESIGN.md](docs/DESIGN.md#known-limits).
+
+## Built during the event
+
+All code here was written during Fly.io Hack-mas 2026, from December 26, 2026 to January 1, 2027. [BUILD_LOG.md](docs/BUILD_LOG.md) has the days, and the models that wrote the code. [DESIGN.md](docs/DESIGN.md) says how it works and why, and [platform-verification.md](docs/platform-verification.md) what we tried on Sprites and what came back.
 
 ## Run it locally
 
-Needs Python 3.11 or later.
+Needs Python 3.11 or later. No account and no key.
 
 ```sh
 python -m venv .venv
@@ -60,4 +140,4 @@ python -m ops.deploy --org ORG --fresh-synthetic    # once, for a new installati
 python -m ops.deploy --org ORG                      # later versions; the data stays
 ```
 
-This also sets the hourly schedule. It stops if the Pinecone connection is not set, because without it there is no anchor. `--without-anchor` goes on anyway. Without the OpenRouter connection there is no daily recheck. Only committed files that the service needs are copied. The Sprite must have a spend limit first. `--public` opens its address to everyone.
+This also sets the hourly schedule. It stops if the Pinecone connection is not set, because without it there is no copy outside. `--without-anchor` goes on anyway. Without the OpenRouter connection there is no daily recheck. Only committed files that the service needs are copied. The Sprite must have a spend limit first. `--public` opens its address to everyone.

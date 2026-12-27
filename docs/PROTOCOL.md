@@ -223,7 +223,7 @@ The reading from Fly.io is the result. The time asleep that the app shows is not
 
 ### 2026-12-27, M4b: the start
 
-The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The last deployment was at 01:19 UTC, the last visit of ours at 02:03:14 and the last command inside the Sprite at 02:03:34. Both commands run on our own computer and do not wake the Sprite.
+The stretch begins on 2026-12-27 at 02:12:48 UTC, with version `ad6e4c5`. The last deployment was at 01:19 UTC and the last command inside the Sprite at 02:03:34. The lead looked at the public pages until shortly before the start; the exact time was not noted. The two commands below run on our own computer and do not go to the Sprite.
 
 `fly sprites spend-limit icm-main --json`, read between 02:12:35 and 02:12:44 UTC:
 
