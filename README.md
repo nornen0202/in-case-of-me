@@ -71,7 +71,7 @@ The rules are in [PROTOCOL.md](docs/PROTOCOL.md), with every change and the reas
 | 6 without | | 0 | 6, rightly |
 
 - "Right" is judged by the quotes: every quote is in the papers word for word, at least one comes from a paper that the answer key names, and the facts that the key asks for are in the quotes. The short answer above a quote is not scored.
-- In 6 of the 17 answers the short answer does not have a fact in the words of the key (`answer_text_missing_fact: 6`). One of the 6 is the wrong answer. Another breaks off in the middle, "Daniel's policy is for $400,000, and the writer (", and still counts as right, because its quote is complete.
+- In 6 of the 17 answers the short answer does not have a fact in the words of the key (`answer_text_missing_fact: 6`). One of the 6 is the wrong answer. Another breaks off in the middle, "Daniel's policy is for $400,000, and the writer (", and still counts as right, because its quote is complete. The other four say the same thing in other words or with other capital letters.
 - One fictional binder and 26 questions are a small test. [All of the mistakes](docs/PROTOCOL.md#2026-12-27-result-of-the-m2-test-set-and-what-follows-from-it) are listed.
 - The six questions on the try-it page were picked afterwards. They are examples, not evidence.
 

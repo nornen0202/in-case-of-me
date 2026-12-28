@@ -108,7 +108,8 @@ def public_row(entry: Entry) -> Row:
 # As recorded in eval/results and docs/PROTOCOL.md. tests/test_proof.py compares them.
 MEASURED = {
     "schedules": 1000, "restores": 2741, "against_the_rules": 0, "shown_while_closed": 0, "duplicates": 0,
-    "known_limit": 1, "without_shown": 1758, "without_released": 1,
+    "known_limit": 1, "other_seeds": {"visits": 468, "with_visits": 7, "seeds": 11, "days": 128},
+    "without_shown": 1758, "without_released": 1,
     "answerable": 20, "correct": 16, "wrong": 1, "wrongly_refused": 3, "unanswerable": 6, "refused": 6,
     "short_answer_misses_a_fact": 6,
 }

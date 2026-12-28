@@ -71,7 +71,7 @@
       <tr><th>Shown while it should be closed</th><td>{{ "{:,}".format(measured.without_shown) }}</td><td>{{ measured.shown_while_closed }}</td></tr>
       <tr><th>Messages sent twice</th><td>0</td><td>{{ measured.duplicates }}</td></tr>
     </tbody></table>
-    <p class="note">Known limit: {{ measured.known_limit }} opening, counted apart. The lost answer had never reached the copy outside, so nothing anywhere remembered it.</p>
+    <p class="note">Known limit, counted apart: {{ measured.known_limit }} opening. The lost answer had never reached the copy outside, so nothing anywhere remembered it. With other random numbers the same limit also showed papers after the owner had closed the binder: {{ measured.other_seeds.visits }} visits on {{ measured.other_seeds.with_visits }} of {{ measured.other_seeds.seeds }} seeds, for up to {{ measured.other_seeds.days }} days.</p>
   </div>
   <div>
     <h3>Answers from the binder</h3>

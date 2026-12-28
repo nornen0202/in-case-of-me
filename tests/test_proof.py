@@ -170,6 +170,7 @@ def test_the_page_calls_no_connector(opened, monkeypatch):
 def test_a_link_to_the_code_appears_only_when_an_address_is_set(opened, monkeypatch):
     engine, client, folder = opened
     assert "The code, the protocol" not in client.get("/proof").text
+    assert "468 visits on 7 of 11 seeds, for up to 128 days" in client.get("/proof").text
     shown = create_app(Settings(data_dir=folder, repository="https://code.example/x"), clock=engine.clock)
     assert 'href="https://code.example/x"' in TestClient(shown).get("/proof").text
 
@@ -184,6 +185,11 @@ def test_the_numbers_are_those_of_the_stored_results():
     assert without["main"] == {"released_against_the_rules": MEASURED["without_released"],
                                "shown_while_closed": MEASURED["without_shown"], "duplicate_deliveries": 0}
     assert with_it["known_limit"]["released_beyond_reach"] == MEASURED["known_limit"]
+    seeds = [json.loads(p.read_text(encoding="utf-8")) for p in (RESULTS / "other-seeds").glob("*.json")]
+    visits = [d["known_limit"]["shown_beyond_reach"] for d in seeds]
+    assert MEASURED["other_seeds"] == {
+        "visits": sum(visits), "with_visits": sum(n > 0 for n in visits), "seeds": len(seeds),
+        "days": round(max(d["also"]["longest_open_against_the_rules_hours"] for d in seeds) / 24)}
     scored = (RESULTS / "m2-test-scored.txt").read_text(encoding="utf-8")
     counts = Counter(re.findall(r"^  test-\d\d +q\d\d +(\w+)", scored, re.M))
     assert counts == {"correct": MEASURED["correct"], "wrong": MEASURED["wrong"],

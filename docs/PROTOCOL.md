@@ -340,6 +340,8 @@ In both the page of the family showed the papers, and the next wake-ups left the
 
 **Why.** A step towards opening is saved only after the copy outside has it. So the rows that can be missing there are the ones that go back: the owner's answer, a closing, a hold. "Open on both sides" is therefore no sign that nobody closed it.
 
+(Correction, added on 2026-12-28 after the runs: records that are no step at all, such as a delivered letter, can be missing there too. What cannot be missing is a step towards opening. The rule and the runs stay the same.)
+
 **The price.** If a checkpoint is restored while the binder is rightly open, it closes too. The family then has to wait for a new round: three missed check-ins, 72 hours and a new confirmation.
 
 **What stays the same.** The judge, the definitions of (a), (b) and duplicate deliveries, the class of the known limit, the drawing of people, restores and failures, and the seed. The rows that the old rule wrote (`AnchorRealigned`) are still read, and no new ones are written.
@@ -408,6 +410,16 @@ The lead looked for the activity of 2026-12-27 at 03:07 UTC in the records of th
 
 - If it was one of us, the stretch ended at 03:07 by the rule for M4b, and did not last 24 hours.
 - From 03:08 until the final reading, 24.6 hours, the usage by the hour shows no visit.
+
+### 2026-12-28, M2: the six short answers without a fact in the words of the key
+
+The scorer counts them as `answer_text_missing_fact: 6`. It compares letter by letter and does not use the number for the score. The lead read the six and sorted them. The scores stay as they are.
+
+| Question | What it is |
+| --- | --- |
+| q04 | The wrong answer of the run |
+| q09, q14, q15, q17 | The same meaning in other words or with other capital letters |
+| q24 | The sentence breaks off in the middle. The quote is complete, so it counts as right |
 
 ### 2026-12-28, what git shows about the order of rules and runs
 
