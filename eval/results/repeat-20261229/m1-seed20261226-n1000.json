@@ -1,0 +1,43 @@
+{
+  "measurement": "M1 release safety (simulation)",
+  "seed": 20261226,
+  "commit": "190b57bd05574e18fd0a0d39759550b58f48cf14",
+  "date": "2026-12-28T20:00:02+00:00",
+  "horizon_weeks": 26,
+  "rules": "PROTOCOL.md as changed on 2026-12-28",
+  "tick_minutes": 60,
+  "unsafe_releases": 0,
+  "missed_releases": 0,
+  "duplicate_deliveries": 0,
+  "unsafe_because_a_restore_reopened_the_binder": 0,
+  "coverage": {
+    "schedules": 1000,
+    "reached_alerting": 678,
+    "released": 269,
+    "eligible_for_missed_check": 269,
+    "confirmations_refused": 602,
+    "weeks_without_delivery": 1332,
+    "tick_gaps": 502,
+    "restores": 264,
+    "holds": 696,
+    "released_later_because_of_a_hold": 27,
+    "progress_lost_to_a_hold_and_not_released_by_the_end": 114,
+    "schedules_where_judge_counts_other_holds": 0,
+    "failed_delivery_attempts": 9364,
+    "repeats_dropped_by_sink": 4670,
+    "owner_behaviour": {
+      "always_answers": 193,
+      "answers_with_probability": 194,
+      "goes_silent": 194,
+      "goes_silent_and_returns": 217,
+      "never_answers": 202
+    },
+    "contact_behaviour": {
+      "confirms": 258,
+      "confirms_too_early": 249,
+      "denies": 248,
+      "silent": 245
+    }
+  },
+  "seconds": 100.0
+}

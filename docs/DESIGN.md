@@ -169,9 +169,10 @@ Demo data is in a separate database file, and one visitor cannot reach another's
 ### What keeps visitors out of each other's way
 
 - **A copy comes with the first press.** Looking at the page stores nothing. It shows a first day that is the same for everyone.
-- **A copy ends 30 minutes after it was last used** and is deleted at the next new copy or tick.
+- **A copy ends 30 minutes after it was last used** and is deleted at the next new copy or tick. Reading the binder is using it too. If a copy goes while its visitor presses, the page says that it is gone (409).
 - **There are at most 500.** When they are all taken, a new visitor gets the place of the copy that was not used for the longest time, but never one that was used in the last 5 minutes. If there is none, the new visitor is told to come back in a few minutes (503). So someone who asks for hundreds of copies can keep new visitors out for a while, but cannot end the story of one who is in the middle of it.
 - **One press skips at most 3 weeks,** which is the longest button, **and a story ends after 2 years.** Then the page offers to start over.
+- **One copy takes at most 300 presses.** Its ledger grows with them, and checking in moves no clock, so the two years alone would not end it. After that every press is refused (429) and nothing changes. The two years in the longest steps take 34 presses.
 - **Presses are handled one after the other.** Who waits longer than 2 seconds, or finds 20 others waiting, is asked to press again (503). The other pages do not wait for this.
 
 A request with more than 64 KB is refused before it is read (`app/limits.py`). No form of the app comes near that.
@@ -204,4 +205,7 @@ Everything works without scripts; the only one counts down to the next wake-up. 
 - If the anchor cannot be reached, the binder cannot open and an open one cannot be read until it is back.
 - Whoever can write both to the disk and to the Pinecone index can make them agree.
 - A checkpoint holds the code too. One made before the anchor existed (before `f078990`) brings back a version that does not look at it. Those were deleted on December 26. Only the newest checkpoint and the one before it are kept.
+- **One missed run can start everything again.** A gap of more than two hours holds. The 25 runs of M4b were recorded 2 to 4 seconds after the full hour (11 of them) or 17 to 23 seconds after it (14 of them). So if one run is missed, and the next one is later after its hour than the last one was after its own, the gap is a few seconds more than two hours. That only delays the opening and never causes one. The simulation runs exactly on the hour and does not count this.
+- **Visitors can keep the Sprite awake.** Anyone can open the pages again and again, and that costs money. A spend limit ends it: when the month's usage reaches the limit, the Sprite stops, and requests to its address are refused until the limit is raised or removed, or the UTC month ends.
+- **So can a page that waits.** When Pinecone cannot be reached, the page for the family asks again every 15 seconds. As long as someone has it open, the Sprite does not fall asleep, because that takes about half a minute without use (V8).
 - The app makes no checkpoints by itself. The operator makes one right after a deployment, and restores one only with the public address closed.

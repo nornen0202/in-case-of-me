@@ -2,9 +2,12 @@
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
+from statistics import median
 
 import pytest
+from fastapi.testclient import TestClient
 
 from tests.test_app import Home, press
 
@@ -53,7 +56,7 @@ def row(start):
 def test_the_numbers_are_those_of_the_result_files():
     m1, without, with_ = result("m1"), result("m1b-without-anchor"), result("m1b-with-anchor")
     assert row("M1:") == [m1["unsafe_releases"], m1["duplicate_deliveries"]]
-    assert f"it opened {m1['coverage']['released']} times" in README and m1["missed_releases"] == 0
+    assert f"opened in {m1['coverage']['released']} of the {m1['coverage']['schedules']:,} half-years" in README and m1["missed_releases"] == 0
     for start, run in ("M1b: 2,741 restores, without", without), ("M1b: the same", with_):
         assert row(start) == list(run["main"].values())
         assert run["coverage"]["restores"] == 2741 and run["coverage"]["schedules"] == 1000
@@ -75,11 +78,49 @@ def test_the_numbers_are_those_of_the_result_files():
     assert row("6 without") == [counts["answered_unanswerable"], counts["rightly_refused"]]
 
 
+def test_the_short_version_says_the_same_as_the_tables():
+    said = next(line for line in README.splitlines() if line.startswith("**In short.**"))
+    without, with_ = result("m1b-without-anchor"), result("m1b-with-anchor")
+    assert f"with {with_['coverage']['restores']:,} restored disks, the binder opened once" in said
+    assert list(with_["known_limit"].values())[:2] == [1, 0] and not any(with_["main"].values())
+    assert f"shown on {list(without['main'].values())[1]:,} visits" in said
+    right, wrong, _ = row("20 with")
+    assert f"Of the 20 questions that the binder can answer, {right} were answered right and {wrong} wrong" in said
+    assert row("6 without") == [0, 6] and "All 6 that it cannot answer were refused" in said
+
+
+def test_each_result_is_said_to_belong_to_the_commit_that_it_names():
+    named = lambda file: json.loads((ROOT / "eval" / "results" / file).read_text(encoding="utf-8"))
+    simulated = {result(name)["commit"][:7] for name in ("m1", "m1b-without-anchor", "m1b-with-anchor")}
+    assert len(simulated) == 1 and f"M1 and M1b to `{simulated.pop()}`" in README
+    assert f"M2 to `{named('m2-test-raw.json')['commit'][:7]}`" in README
+    assert f"M4b to `{named('m4b-20261228.json')['version_running']}`" in README
+
+
+def test_the_repeated_runs_gave_the_same_numbers():
+    for name in ("m1", "m1b-without-anchor", "m1b-with-anchor"):
+        path = ROOT / "eval/results/repeat-20261229" / f"{name}-seed20261226-n1000.json"
+        old, new = result(name), json.loads(path.read_text(encoding="utf-8"))
+        assert old.keys() == new.keys() and new["commit"].startswith("190b57b")
+        assert {key for key in old if old[key] != new[key]} <= {"commit", "date", "seconds"}
+
+
+def test_the_wake_up_times_are_those_of_v3():
+    steps = json.loads((ROOT / "ops/verification/V3.json").read_text(encoding="utf-8"))["steps"]
+    samples = json.loads(next(s["output"] for s in steps if s["what"] == "every sample"))
+    said = re.search(r"A visit wakes it: (.+?) \(\[V3\]", README)[1]
+    assert Counter(s["method"] for s in samples) == {"GET": 10, "POST": 10}
+    assert not any(s["failed"] for s in samples) and all(s["status_before"] == "suspended" for s in samples)
+    assert "20 of 20 small requests" in said and '10 to `/healthz` and 10 presses of "Start over"' in said
+    seconds = [s["seconds"] for s in samples]
+    assert f"in {median(seconds):.1f} seconds at the median and {max(seconds):.1f} at most" in said
+
+
 def test_the_numbers_about_the_running_cost_are_those_that_were_read():
     read = json.loads((ROOT / "eval/results/m4b-20261228.json").read_text(encoding="utf-8"))
     said = next(line for line in README.splitlines() if line.startswith("**What does it cost to run?**"))
     record, shown, value = read["from_the_agents_record"], read["3_shown_by_fly"], read["2_at_published_prices"]
-    assert f"{read['hours']['between_the_readings']:.1f} hours" in said and "one visit by somebody we do not know" in said
+    assert f"{read['hours']['between_the_readings']:.1f} hours" in said and "In one minute of that day there was activity" in said
     assert len(read["by_time"]["activity_that_is_not_a_scheduled_wake_up"]) == 1
     assert f"woke up {record['scheduled_wake_ups']} times" in said
     assert f"asked the model {record['recheck_of_december_28']['model_calls']} questions" in said
@@ -126,4 +167,12 @@ def test_the_steps_of_the_first_minute_work_as_written(tmp_path):
     client.post("/demo/show")
     assert "They do not fit" in page() and phase() == "AWAITING_CONFIRMATION"
     ruth()
-    assert phase() == "ACTIVE" and "Reason: anchor mismatch" in page() and client.get("/demo/binder").status_code == 403
+    held = lambda: phase() == "ACTIVE" and "Reason: anchor mismatch" in page() and client.get("/demo/binder").status_code == 403
+    assert held()
+    # "Steps 7 and 8 also work on their own": the same two for someone who has pressed nothing yet.
+    client = TestClient(client.app, follow_redirects=False)
+    assert not client.cookies and named[6][1] in page()
+    assert client.post("/demo/show").status_code == 303
+    assert "They do not fit" in page() and phase() == "AWAITING_CONFIRMATION"
+    ruth()
+    assert held()

@@ -161,7 +161,7 @@ def test_the_page_calls_no_connector(opened, monkeypatch):
     monkeypatch.setenv("ICM_CONNECTION_OPENROUTER", "example-b")
     monkeypatch.setattr(HttpGateway, "request", count)
     with TestClient(create_app(Settings(data_dir=folder), clock=engine.clock)) as client:
-        assert client.get("/proof").status_code == 200 and calls == []
+        assert client.get("/").status_code == client.get("/proof").status_code == 200 and calls == []
         # The same app does call Pinecone when the family opens its link, so the count above means something.
         assert client.get(f"/f/{engine.active_token('secret-house', 'secret-person', 'family')}").status_code == 503
     assert calls and {provider for _, provider, _ in calls} == {"pinecone"}

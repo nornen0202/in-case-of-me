@@ -436,3 +436,5 @@ Fly.io counts by UTC month, and the submission is on January 1. The amount for J
 ### 2026-12-29, M1 and M1b: the same runs on newer code, written before the runs
 
 An outside review found that a save which fails at its last step blocked every later save until a restart (`core/store.py`). The simulations use that file too. So the three runs of 2026-12-28 are repeated on the commit with the repair: M1 and both versions of M1b, `--schedules 1000 --seed 20261226`. The rules, the judge and the drawing of the schedules stay the same. The new result files have to be equal to the old ones except for the commit, the date and the seconds. If anything else differs, it is reported here and in the README. The published numbers stay those of `1aa44a0`.
+
+**Result.** Run on `190b57b`, the commit with the repair and the paragraph above. All three files are equal to the old ones except for the commit, the date and the seconds (`eval/results/repeat-20261229/`).
