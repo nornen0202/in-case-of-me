@@ -129,6 +129,27 @@ def test_nobody_waits_while_the_connection_does_not_answer(home):
         assert home.outside.kept["winters"]["metadata"]["seq"] == ledger.entries(db, "winters")[-1].seq
 
 
+@pytest.mark.parametrize("read, write", [(0.6, 0.2), (1.4, 1.4)])
+def test_slow_calls_that_do_not_fit_into_the_request_fit_into_the_work_after_it(home, read, write):
+    """A call starts only if 1.5 seconds are left, so within 2 seconds there is no write after a slow read."""
+    home.pass_days(24)
+    works, writes = home.outside.request, []
+
+    def slow(method, *args, **options):
+        home.outside.pass_time(read if method == "GET" else write)
+        if method == "POST":
+            writes.append(home.outside.in_background())
+        return works(method, *args, **options)
+
+    home.outside.request = slow
+    said, follow_up = [], home.follower.follow_up
+    home.follower.follow_up = lambda household, outside: (said.append(outside), follow_up(household, outside))
+    assert press(home.client, f"/o/{home.token('owner')}").status_code == 303
+    home.follower.wait(20)
+    assert said == ["behind"] and writes == [True]
+    assert home.engine.catch_up("winters") == "same" and home.outside.read("winters").phase == "ACTIVE"
+
+
 def test_it_gives_up_after_thirty_seconds_and_the_next_tick_finishes(home):
     home.pass_days(24)
     works, home.outside.request = home.outside.request, fails_with_502(home.outside)

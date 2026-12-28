@@ -37,11 +37,11 @@ from binder.documents import split
 from binder.sources import LocalFolder
 from core import ledger
 from core.clock import Clock, SystemClock
-from core.engine import ANCHOR_NOT_REACHED, Engine, TokenInfo
+from core.engine import ANCHOR_NOT_REACHED, Engine, TokenInfo, UnknownHousehold
 from core.machine import ContactConfirm, ContactDeny, Ignored, OwnerCheckIn, Phase
 from core.outbox import Dispatcher, Inbox, Sink
 from core.store import Store
-from demo.sessions import MAX_SESSIONS, MAX_SKIP, PROFILE, Busy, DemoSessions, NoRoom, StoryEnds
+from demo.sessions import MAX_SESSIONS, MAX_SKIP, PROFILE, Busy, DemoSessions, NoRoom, StoryEnds, TooManyPresses
 from demo.story import tell
 from gateway.anchors import PineconeAnchors
 
@@ -155,6 +155,9 @@ def create_app(
     app.add_exception_handler(NoRoom, in_the_way("full", 503, **{"Retry-After": "300"}))
     app.add_exception_handler(Busy, in_the_way("busy", 503, **{"Retry-After": "5"}))
     app.add_exception_handler(StoryEnds, in_the_way("ends", 409))
+    app.add_exception_handler(TooManyPresses, in_the_way("enough", 429))
+    # A copy can be deleted between `demo.exists` and its use. The real household never is.
+    app.add_exception_handler(UnknownHousehold, in_the_way("gone", 409))
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

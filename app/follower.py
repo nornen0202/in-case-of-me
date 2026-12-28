@@ -1,9 +1,10 @@
 """Brings the copy outside up to date after a request that could not.
 
 An answer is saved on the disk first, and the request then has two seconds for the copy in
-Pinecone. If that was not enough, this goes on in the background, so that a restore in the
-next hour does not find a copy that never heard of the answer. The hourly tick stays the
-last resort: also when the Sprite falls asleep in between, or this gives up.
+Pinecone. If that was not enough, this goes on in the background, with room for one slow
+read and one slow write in every try. So a restore in the next hour does not find a copy
+that never heard of the answer. The hourly tick stays the last resort: also when the Sprite
+falls asleep in between, or this gives up.
 """
 
 from __future__ import annotations
@@ -13,10 +14,11 @@ import time
 from collections.abc import Callable
 
 from core.engine import Engine
-from gateway.anchors import PineconeAnchors
+from gateway.anchors import CALL_SECONDS, PineconeAnchors
 
 KEEP_TRYING_SECONDS = 30.0
-TRY_SECONDS = 2.0  # the database is locked meanwhile
+# A read and a write, however slow, as a call starts only if CALL_SECONDS are left. The database is locked meanwhile.
+TRY_SECONDS = 2 * CALL_SECONDS + 0.5
 PAUSE_SECONDS = 3.0  # and free for everyone else in between
 UNFINISHED = ("behind", "unreadable")  # a mismatch is for the next tick
 

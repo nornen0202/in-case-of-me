@@ -29,7 +29,7 @@ from core.machine import ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
-from demo.sessions import MAX_WAITING, Busy, DemoSessions, NoRoom
+from demo.sessions import MAX_WAITING, Busy, DemoSessions, NoRoom, _delete
 from gateway.anchors import PineconeAnchors
 from gateway.client import GatewayError, HttpGateway
 
@@ -727,6 +727,7 @@ def test_the_story_ends_after_two_years(home):
     client = home.client
     while (reply := press(client, "/demo/skip", days=21)).status_code == 303:
         pass
+    assert len(kept(home, client)["requests"]) == 730 // 21  # far from the limit on presses
     assert reply.status_code == 409 and "ends after two years" in reply.text and 'action="/demo/restart"' in reply.text
     day = lambda: int(re.search(r"day (\d+)<", client.get("/demo").text)[1])
     assert day() == 730 // 21 * 21
@@ -734,6 +735,92 @@ def test_the_story_ends_after_two_years(home):
     assert press(client, "/demo/act", action="check_in").status_code == 303
     client.post("/demo/restart")
     assert day() == 0
+
+
+def kept(home, client):
+    """Everything that a press could change in this visitor's copy, as the database has it."""
+    mine = (client.cookies["icm_demo"],)
+    with closing(sqlite3.connect(home.settings.demo_database)) as db:
+        return {
+            table: db.execute(f"SELECT * FROM {table} WHERE {key} = ? ORDER BY rowid", mine).fetchall()
+            for table, key in [("ledger", "household_id"), ("requests", "household_id"), ("outbox", "household_id"),
+                               ("demo_sessions", "id"), ("demo_checkpoints", "id"), ("demo_outside", "id")]
+        }
+
+
+def pressed_before(home, client, times):
+    """As if this visitor had pressed so often already."""
+    with closing(sqlite3.connect(home.settings.demo_database)) as db, db:
+        db.executemany("INSERT INTO requests VALUES (?, ?)",
+                       [(client.cookies["icm_demo"], f"earlier-{n}") for n in range(times)])
+
+
+EVERY_PRESS = [("/demo/skip", {"days": 1}), ("/demo/act", {"action": "check_in"}),
+               ("/demo/checkpoint", {"action": "save"}), ("/demo/checkpoint", {"action": "restore"})]
+
+
+def test_one_copy_takes_300_presses_and_no_more(home):
+    client = home.client
+    press(client, "/demo/checkpoint", action="save")
+    pressed_before(home, client, 298)
+    assert press(client, "/demo/act", action="check_in").status_code == 303
+    before = kept(home, client)
+    assert len(before["requests"]) == 300
+    for path, form in EVERY_PRESS:
+        reply = press(client, path, **form)
+        assert reply.status_code == 429 and "That did not work" in reply.text and "Nothing has changed" in reply.text
+        assert kept(home, client) == before
+    assert client.get("/demo").status_code == 200  # looking is still possible
+    client.post("/demo/restart")
+    assert press(client, "/demo/act", action="check_in").status_code == 303  # and so is a new copy
+
+
+def test_saving_and_restoring_does_not_get_around_the_limit(home):
+    client = home.client
+    press(client, "/demo/act", action="check_in")
+    pressed_before(home, client, 270)
+    most, replies = 0, []
+    for _ in range(20):
+        for path, form in EVERY_PRESS[1:]:
+            replies.append(press(client, path, **form).status_code)
+            most = max(most, len(kept(home, client)["requests"]))
+    assert most == 300 and set(replies) == {303, 429} and replies[-1] == 429
+
+
+@pytest.mark.parametrize("path, form", [("/demo", None), ("/demo/binder", None), *EVERY_PRESS])
+def test_a_copy_that_goes_while_its_visitor_presses_says_why_too(home, monkeypatch, path, form):
+    """The hourly run or a new visitor can delete it after the page has looked for it."""
+    client, demo = home.client, home.demo
+    press(client, "/demo/skip", days=7)
+    looked = demo.exists
+
+    def goes_right_after(session_id):
+        found = looked(session_id)
+        with demo.store.transaction() as db:
+            _delete(db, session_id)
+        return found
+
+    monkeypatch.setattr(demo, "exists", goes_right_after)
+    reply = client.get(path) if form is None else press(client, path, **form)
+    assert reply.status_code == 409 and "This copy of the story is gone" in reply.text
+
+
+def test_reading_the_binder_is_using_the_copy(three_at_most):
+    demo, real = three_at_most
+    reader = demo.create()
+    demo.skip(reader, timedelta(days=21), "request-1")
+    demo.skip(reader, timedelta(days=3), "request-2")
+    demo.send(reader, ContactConfirm(demo.view(reader).state.episode), "request-3")
+    others = [demo.create() for _ in range(2)]
+    real.advance(timedelta(minutes=6))
+    told = demo.view(reader).now
+    assert demo.may_read(reader)
+    newest = demo.create()  # there is no room, and somebody has to go
+    assert [demo.exists(s) for s in (reader, *others, newest)].count(False) == 1 and demo.exists(reader)
+    for _ in range(3):  # and for longer than the 30 minutes
+        real.advance(timedelta(minutes=20))
+        assert demo.exists(reader) and demo.may_read(reader)
+    assert demo.view(reader).now == told  # reading does not move the story
 
 
 def test_a_visitor_who_waits_too_long_is_sent_away_and_nothing_changes(home, monkeypatch):

@@ -35,6 +35,7 @@ NAMES = {"owner": "Evelyn", "contact": "Ruth", "daniel": "Daniel"}
 
 MAX_SKIP = timedelta(days=21)  # what the longest button on the page sends
 LONGEST_STORY = timedelta(days=2 * 365)  # on the visitor's clock. The work grows with the ledger
+MOST_PRESSES = 300  # in one session, for the same reason. Two years in the longest steps take 34
 KEEP_FOR = timedelta(minutes=30)
 MAX_SESSIONS = 500
 IN_USE = timedelta(minutes=5)  # a session used since then is not deleted for a new one
@@ -52,6 +53,10 @@ class Busy(RuntimeError):
 
 class StoryEnds(RuntimeError):
     """The visitor's clock cannot go further than `LONGEST_STORY`. Nothing has changed."""
+
+
+class TooManyPresses(RuntimeError):
+    """This session has had `MOST_PRESSES`. Nothing has changed."""
 
 
 @dataclass(frozen=True)
@@ -140,6 +145,7 @@ class DemoSessions:
             raise ValueError(f"skip must be between 0 and {MAX_SKIP.days} days")
         with self._one_at_a_time():
             engine, clock = self._open(session_id)
+            self._one_more(session_id)
             target = clock.now() + delta
             if target - datetime.fromisoformat(self._row(session_id)[0]) > LONGEST_STORY:
                 raise StoryEnds
@@ -152,6 +158,7 @@ class DemoSessions:
     def send(self, session_id: str, event: Event, request_id: str) -> None:
         with self._one_at_a_time():
             engine, clock = self._open(session_id)
+            self._one_more(session_id)
             config, before = engine.load(session_id)
             fitted = self._fits(session_id)
             after, _ = engine.handle(session_id, event, request_id=request_id)
@@ -166,6 +173,7 @@ class DemoSessions:
         """Keeps a copy of this session's disk. There is one, and a new one replaces it."""
         with self._one_at_a_time():
             engine, clock = self._open(session_id)
+            self._one_more(session_id)
             _, state = engine.load(session_id)
             with self.store.transaction() as db:
                 if not _is_new(db, session_id, request_id):
@@ -180,6 +188,7 @@ class DemoSessions:
         """Puts the disk back. The clock goes on, and the copy outside stays as it is."""
         with self._one_at_a_time():
             _, clock = self._open(session_id)
+            self._one_more(session_id)
             with self.store.transaction() as db:
                 kept = db.execute("SELECT disk FROM demo_checkpoints WHERE id = ?", (session_id,)).fetchone()
                 if kept is None or not _is_new(db, session_id, request_id):
@@ -202,14 +211,15 @@ class DemoSessions:
         return session_id
 
     def may_read(self, session_id: str) -> bool:
-        """The same gate as for a real family's link."""
+        """The same gate as for a real family's link. Reading counts as using the session."""
         with self._one_at_a_time():
-            engine, _ = self._open(session_id)
+            engine, clock = self._open(session_id)
             on_disk = engine.load(session_id)[1].phase is Phase.RELEASED
             shown, _ = may_read(engine, session_id)
             if on_disk and not shown:
                 self._note_prevented(session_id, "shown")
                 self._deliver(session_id, engine)
+            self._save(session_id, clock)
             return shown
 
     def view(self, session_id: str) -> View:
@@ -244,6 +254,13 @@ class DemoSessions:
             raise UnknownHousehold(session_id)
         clock = SimulatedClock(datetime.fromisoformat(row[1]))
         return Engine(self.store, clock, self._outside), clock
+
+    def _one_more(self, session_id: str) -> None:
+        """Every form that was sent has a row in `requests`. A restore takes back only what came after the save."""
+        with self.store.reading() as db:
+            sent = db.execute("SELECT count(*) FROM requests WHERE household_id = ?", (session_id,)).fetchone()[0]
+        if sent >= MOST_PRESSES:
+            raise TooManyPresses
 
     def _deliver(self, session_id: str, engine: Engine) -> None:
         """What the real app does after every event: deliver, then bring the copy outside up to date."""

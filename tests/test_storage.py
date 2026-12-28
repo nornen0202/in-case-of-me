@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -89,6 +90,24 @@ def world(tmp_path):
     world = World(tmp_path / "icm.sqlite")
     yield world
     world.store.close()
+
+
+def test_a_save_that_fails_at_its_last_step_does_not_block_the_next_one(world):
+    """While another process reads, everything up to COMMIT works, and COMMIT itself does not."""
+    with world.store.reading() as db:
+        db.execute("PRAGMA busy_timeout = 10")
+    with world.store.reading() as db:
+        rows = len(ledger.entries(db, "h"))
+    with closing(sqlite3.connect(world.path, isolation_level=None)) as other:
+        other.execute("BEGIN")
+        other.execute("SELECT * FROM households").fetchall()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            world.engine.handle("h", OwnerCheckIn(), request_id="request-1")
+        other.execute("ROLLBACK")
+    world.engine.handle("h", OwnerCheckIn(), request_id="request-2")
+    with world.store.reading() as db:  # and nothing of the first one stayed
+        assert [r for (r,) in db.execute("SELECT request_id FROM requests")] == ["request-2"]
+        assert ledger.verify(db, "h").ok and len(ledger.entries(db, "h")) == rows + 1
 
 
 # --- Ledger ---
