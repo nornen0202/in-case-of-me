@@ -215,8 +215,8 @@ def step(config: Config, state: State, event: Event, now: datetime) -> tuple[Sta
     now = _utc(now)
     problem = _time_problem(config, state, now)
     if isinstance(event, LedgerMismatch):
-        # Unlike a gap, this closes an open binder too: `core.engine` sends it only if the
-        # copy outside does not say that the binder is open.
+        # Unlike a gap, this closes an open binder too, whatever the copy outside says about it.
+        # What the disk lost may include the owner closing it.
         state, actions = _hold(config, state, "anchor mismatch", now)
     elif problem and state.phase is not Phase.RELEASED:
         state, actions = _hold(config, state, problem, now)

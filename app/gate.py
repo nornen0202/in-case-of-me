@@ -14,7 +14,7 @@ def may_read(engine: Engine, household_id: str) -> tuple[bool, str]:
     if shown:
         return True, "same"
     if (outside := engine.catch_up(household_id)) == "same":
-        # Open on both sides after a restore: the ledger is in step again, so look once more.
-        # If the first look has closed the binder instead, this one says no.
+        # The first look may have failed to reach the anchor, so look once more. If it found a
+        # mismatch, it has closed the binder, and this one says no.
         shown, _ = engine.family_may_read(household_id)
     return shown, outside

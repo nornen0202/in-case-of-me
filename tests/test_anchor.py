@@ -302,28 +302,84 @@ def test_while_the_anchor_cannot_be_read_the_binder_is_not_shown_but_stays_open(
     assert house.engine.family_may_read("h") == (True, [])
 
 
-def test_a_binder_that_is_open_on_both_sides_stays_open_after_a_restore(house):
+def closed_without_the_anchor(house):
+    house.outside.readable = house.outside.writable = False
+    house.send(OwnerCheckIn())
+    assert house.state.phase is Phase.ACTIVE and house.outside.kept.phase == "RELEASED"
+    house.outside.readable = house.outside.writable = True
+
+
+def another_row_reaches_the_anchor(house):
     house.wait(days=24)
-    house.engine.handle("h", ContactConfirm(house.state.episode))  # not delivered yet
+    house.engine.handle("h", ContactConfirm(house.state.episode))
+    house.engine.catch_up("h")
     copy = house.copy()
-    house.after()
+    house.after()  # the family's letter is delivered
+    return copy
+
+
+def a_second_opening_reaches_the_anchor(house):
+    copy = house.opened().copy()
+    house.send(OwnerCheckIn())
+    house.wait(days=32)  # the week of the answer does not count
+    house.confirm()
+    return copy
+
+
+@pytest.mark.parametrize("found_by", ["tick", "family"])
+@pytest.mark.parametrize("copied", [another_row_reaches_the_anchor, a_second_opening_reaches_the_anchor])
+def test_open_on_both_sides_is_no_proof_that_nobody_closed_it(house, copied, found_by):
+    """The owner's last press never reached the anchor, but something else did after the copy was made."""
+    copy = copied(house)
+    assert house.state.phase is Phase.RELEASED
+    closed_without_the_anchor(house)
     house.restore(copy)
-    house.tick()
-    assert house.state.phase is Phase.RELEASED and house.end().epoch == 2
-    assert any(row.kind == anchor.REALIGNED for row in house.rows())
-    assert house.outside.kept == house.end() and house.engine.family_may_read("h") == (True, [])
+    assert house.state.phase is Phase.RELEASED and house.outside.kept.phase == "RELEASED"
+    if found_by == "tick":
+        assert reasons(house.tick()) == ["anchor mismatch"]
+    else:
+        shown, actions = house.engine.family_may_read("h")
+        assert not shown and reasons(actions) == ["anchor mismatch"]
+        house.after()
+    assert house.state.phase is Phase.ACTIVE and house.engine.active_token("h", "family-1", "family") is None
+    assert not house.engine.family_may_read("h")[0]
+    assert [row.kind for row in house.rows()].count(anchor.HELD) == 1
+    assert not any(row.kind == anchor.REALIGNED for row in house.rows())
+    assert house.outside.kept == house.end()
 
 
-def test_the_known_limit_a_lost_answer_that_never_reached_the_anchor(house):
-    """Nothing outside knows of this answer, so nothing can miss it. See the design's known limits."""
+def test_a_restore_closes_a_binder_that_was_rightly_open_too(house):
+    """The price of the rule above: the family has to wait for a new round."""
+    house.restore(another_row_reaches_the_anchor(house))
+    assert reasons(house.tick()) == ["anchor mismatch"] and house.state.phase is Phase.ACTIVE
+    house.opened()
+    assert house.engine.family_may_read("h") == (True, [])
+
+
+def test_a_row_that_the_older_rule_wrote_still_carries_its_epoch(house):
+    with house.store.transaction() as db:
+        ledger.append(db, "h", house.clock.now(), anchor.REALIGNED, {"epoch": 4})
+    assert house.end().epoch == 4 and house.engine.catch_up("h") == "same"
+
+
+@pytest.mark.parametrize("hours", [0, 10])
+def test_the_known_limit_a_closing_that_never_reached_the_anchor(house, hours):
+    """Since the copy nothing reached the anchor, so nothing can miss it, however old the copy is.
+
+    The binder is open again, and nothing tells the owner. See the design's known limits.
+    """
     house.opened()
     copy = house.copy()
     house.outside.readable = house.outside.writable = False
-    house.send(OwnerCheckIn())
-    house.outside.readable = house.outside.writable = True
+    house.wait(hours=hours)
+    closed_without_the_anchor(house)
     house.restore(copy)
-    house.tick()
-    assert house.state.phase is Phase.RELEASED
+    letters = len(house.rows())
+    house.wait(days=30)
+    assert house.state.phase is Phase.RELEASED and house.engine.family_may_read("h") == (True, [])
+    assert len(house.rows()) == letters
+    house.send(OwnerCheckIn())
+    assert house.state.phase is Phase.ACTIVE and house.anchor == "same"
 
 
 def without_connection(house):

@@ -427,7 +427,8 @@ def test_every_request_for_the_binder_passes_the_same_gate(anchored):
     assert {home.client.get(link + way).status_code for way in ways} == {404}
 
 
-def test_a_binder_that_is_open_on_both_sides_after_a_restore_is_shown_at_once(anchored):
+@pytest.mark.parametrize("closed_meanwhile", [True, False])
+def test_a_restored_disk_that_does_not_fit_shows_nothing_even_if_both_sides_say_open(anchored, closed_meanwhile):
     home = anchored
     home.pass_days(24)
     press(home.client, f"/c/{home.token('contact')}", answer="cannot_answer", episode=home.state().episode)
@@ -436,12 +437,18 @@ def test_a_binder_that_is_open_on_both_sides_after_a_restore_is_shown_at_once(an
     home.pass_days(1 / 24)
     press(home.client, f"/c/{home.token('contact')}", answer="is_fine", episode="an-old-one")
     assert home.engine.catch_up("winters") == "same"
+    if closed_meanwhile:  # and nothing outside knows of it
+        home.outside.works = False
+        press(home.client, f"/o/{home.token('owner')}")
+        assert home.client.get(link).status_code == 404
+        home.outside.works = True
     go_back(home, copy)
-    shown = home.client.get(link)
-    assert shown.status_code == 200 and "First things to do" in shown.text
-    assert home.state().phase is Phase.RELEASED and home.engine.catch_up("winters") == "same"
+    assert home.state().phase is Phase.RELEASED and home.outside.read("winters").phase == "RELEASED"
+    refused = home.client.get(link)
+    assert refused.status_code == 404 and "First things to do" not in refused.text
+    assert home.state().phase is Phase.ACTIVE and home.engine.catch_up("winters") == "same"
     with home.engine.store.reading() as db:
-        assert ledger.entries(db, "winters")[-1].kind == anchor.REALIGNED
+        assert ledger.entries(db, "winters")[-1].kind == anchor.HELD
 
 
 def test_a_tick_waits_for_a_connection_that_is_still_waking_up(anchored, monkeypatch, capsys):

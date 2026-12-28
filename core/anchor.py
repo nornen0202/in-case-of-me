@@ -6,7 +6,8 @@ disk can tell. `Anchor` is one small record somewhere else: how far the ledger h
 
 * a step towards opening the binder is saved only after the anchor has moved to it,
 * everything else is saved first, and the anchor catches up as soon as it can,
-* a ledger that is behind the anchor, or tells another story, was restored: hold.
+* a ledger that is behind the anchor, or tells another story, was restored: hold, and close
+  the binder if it is open.
 
 Each hold for this reason starts a new epoch, so the rows after it can use numbers again
 that the lost rows had. The epoch is read from the ledger itself.
@@ -20,7 +21,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
-STARTED, HELD, REALIGNED = "AnchorStarted", "AnchorHold", "AnchorRealigned"  # rows that carry an epoch
+STARTED, HELD = "AnchorStarted", "AnchorHold"  # rows that carry an epoch
+REALIGNED = "AnchorRealigned"  # so does this one. Only in older ledgers: a mismatch then left an open binder open
 
 
 @dataclass(frozen=True)

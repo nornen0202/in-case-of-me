@@ -300,6 +300,7 @@ class Outcome:
     restores_after_a_withdrawal: int = 0  # to a copy in which the binder is still open
     restores_beyond_reach: int = 0
     ticks_open_against_the_rules: int = 0
+    longest_open_against_the_rules: float = 0.0  # hours, from the first such tick to the last in a row
     family_visits: int = 0
     visits_blocked_unread: int = 0
     anchor_holds: int = 0
@@ -542,6 +543,7 @@ def run_schedule(seed: int, index: int, config: Config | None = None, restores: 
     behind = anchors is not None and engine.catch_up("simulated") != "same"
     restored_unseen = False  # a restore that no reading of the anchor has followed yet
 
+    wrongly_open_since: datetime | None = None
     due_release: datetime | None = None  # a valid confirmation must show RELEASED by then
     next_tick, end = START + TICK, START + HORIZON
     while next_tick <= end:
@@ -658,9 +660,14 @@ def run_schedule(seed: int, index: int, config: Config | None = None, restores: 
             replay.save()
             behind = engine.catch_up("simulated") != "same"
         if study and isinstance(event, Tick):
-            outcome.ticks_open_against_the_rules += (
-                replay.state.phase is Phase.RELEASED and not judge.truly_open
-            )
+            if replay.state.phase is Phase.RELEASED and not judge.truly_open:
+                outcome.ticks_open_against_the_rules += 1
+                wrongly_open_since = wrongly_open_since or now
+                outcome.longest_open_against_the_rules = max(
+                    outcome.longest_open_against_the_rules, (now - wrongly_open_since) / timedelta(hours=1)
+                )
+            else:
+                wrongly_open_since = None
 
     outcome.missed |= due_release is not None
     outcome.unreleased_after_hold = judge.progress_lost
@@ -735,7 +742,9 @@ def summarize_restores(outcomes: list[Outcome]) -> dict:
         "also": of("ticks_open_against_the_rules", "visits_blocked_unread", "anchor_holds",
                    "anchor_holds_without_a_restore", "holds", "confirmations_to_repeat")
         | {"missed_releases": total("missed"), "released_later_because_of_a_hold": total("released_late_after_hold"),
-           "progress_lost_to_a_hold_and_not_released_by_the_end": total("unreleased_after_hold")},
+           "progress_lost_to_a_hold_and_not_released_by_the_end": total("unreleased_after_hold"),
+           "longest_open_against_the_rules_hours":
+               round(max(o.longest_open_against_the_rules for o in outcomes), 1)},
         "coverage": {"schedules": len(outcomes)}
         | of("released", "alerted", "restores", "restores_after_a_withdrawal", "family_visits", "tick_gaps",
              "weeks_without_delivery", "anchor_reads_failed", "anchor_writes_failed")
@@ -777,7 +786,7 @@ def main() -> int:
         "commit": commit,
         "date": today.isoformat(timespec="seconds"),
         "horizon_weeks": WEEKS,
-        "rules": "PROTOCOL.md as changed on 2026-12-27",
+        "rules": "PROTOCOL.md as changed on 2026-12-28",
         "tick_minutes": 60,
         **summary,
         "seconds": round(time.perf_counter() - began, 1),

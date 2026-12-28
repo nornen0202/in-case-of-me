@@ -194,10 +194,8 @@ class Engine:
         epoch = 1 + max(anchor.epoch_of(db, config.household_id), outside.epoch if outside else 0)
         if outside is None:
             self._missing.add(config.household_id)
-        if state.phase is Phase.RELEASED and outside and outside.phase == Phase.RELEASED:
-            # Open here and open there: nobody took it back, so the family keeps it.
-            ledger.append(db, config.household_id, now, anchor.REALIGNED, {"epoch": epoch})
-            return state, []
+        # Also if both sides say that the binder is open. Rows that did not reach the anchor are
+        # steps back, so the lost part may hold a closing that nothing outside knows of.
         state, actions = machine.step(config, state, LedgerMismatch(), now)
         self._save(db, config.household_id, state)
         self._apply(db, config, anchor.HELD, state, actions, now, {"epoch": epoch})

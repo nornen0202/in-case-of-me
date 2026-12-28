@@ -110,6 +110,7 @@ def test_the_study_of_restores_tells_the_two_versions_apart():
     assert before["main"]["shown_while_closed"] > 0 and before["main"]["released_against_the_rules"] > 0
     assert after["main"] == {"released_against_the_rules": 0, "shown_while_closed": 0, "duplicate_deliveries": 0}
     assert after["known_limit"]["shown_beyond_reach"] > 0  # these four were picked for it
+    assert 24 < after["also"]["longest_open_against_the_rules_hours"] <= after["also"]["ticks_open_against_the_rules"] * 2
     assert before["coverage"]["restores"] == after["coverage"]["restores"]
 
 
