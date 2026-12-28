@@ -59,8 +59,9 @@ The rules are in [PROTOCOL.md](docs/PROTOCOL.md), with every change and the reas
 
 - In M1 it opened 269 times, and no valid confirmation was missed.
 - With the copy there was 1 more opening, a known limit that is counted apart: the lost answer had never reached the copy, so nothing anywhere remembered it.
+- That limit has a second half: papers shown after the owner had closed the binder. The main run has 0 such visits, but other random seeds do have them: 468 visits on 7 of 11 seeds, in 14 of 11,000 half-years. The longest time that a binder stayed open like this was 3,082 hours, about 128 days. We ran these seeds only after a review had pointed to them.
 - These are simulations with made-up people. The numbers say something about the rules, not about real families.
-- [Definition and result of M1b](docs/PROTOCOL.md#2026-12-27-result-of-m1b), [raw results](eval/results).
+- [Definition of M1b](docs/PROTOCOL.md#2026-12-27-m1b-restores-and-the-copy-of-the-ledgers-end-outside-the-sprite-written-before-the-run), [result, before and after the last change of the rules, and the other seeds](docs/PROTOCOL.md#2026-12-28-m1b-the-result-with-the-new-rule), [raw results](eval/results).
 
 **Are the answers right?** M2: 26 questions that the method had not seen before, asked once.
 
@@ -86,7 +87,10 @@ The rules are in [PROTOCOL.md](docs/PROTOCOL.md), with every change and the reas
 ## Known limits
 
 - The only inbox is inside the app. "Delivered" means that a message is on Evelyn's page, not that she saw it. Ruth is the safeguard, and Ruth could lie.
-- If an "I'm here" has not reached the copy outside yet, and the disk is put back to just before it, nothing notices. An hourly check that reaches Pinecone closes that gap.
+- If an "I'm here" never reached the copy outside, and the disk is then put back to a time before it, that answer is lost without a trace:
+  - While the binder is closed, this takes a checkpoint less than two hours old. An older one shows as a gap in time, and everything starts again.
+  - **If the "I'm here" had closed an open binder, there is no such two-hour limit.** The binder is open again, the family can read it, and nothing tells the owner. It stays open until the owner presses again or a later check finds that something does not fit.
+  - As soon as an hourly check brings the "I'm here" to the copy outside, before the disk is put back, neither can happen. Next, and not built yet: tell the owner while the binder is open.
 - Without Pinecone the binder does not open, and an open one cannot be read until the connection is back.
 
 The rest is in [DESIGN.md](docs/DESIGN.md#known-limits).

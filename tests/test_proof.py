@@ -175,7 +175,7 @@ def test_a_link_to_the_code_appears_only_when_an_address_is_set(opened, monkeypa
 
 
 def test_the_numbers_are_those_of_the_stored_results():
-    with_it, without = (json.loads(next(RESULTS.glob(f"m1b-{name}-anchor-*.json")).read_text(encoding="utf-8"))
+    with_it, without = (json.loads(next(RESULTS.glob(f"m1b-{name}-anchor-20261228-*.json")).read_text(encoding="utf-8"))
                         for name in ("with", "without"))
     for result in with_it, without:
         assert (result["coverage"]["schedules"], result["coverage"]["restores"]) == (MEASURED["schedules"], MEASURED["restores"])

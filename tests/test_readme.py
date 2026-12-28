@@ -42,7 +42,7 @@ def test_the_pictures_are_small():
 
 
 def result(name):
-    return json.loads((ROOT / "eval" / "results" / f"{name}-20261226-seed20261226-n1000.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "eval" / "results" / f"{name}-20261228-seed20261226-n1000.json").read_text(encoding="utf-8"))
 
 
 def row(start):
@@ -58,6 +58,17 @@ def test_the_numbers_are_those_of_the_result_files():
         assert row(start) == list(run["main"].values())
         assert run["coverage"]["restores"] == 2741 and run["coverage"]["schedules"] == 1000
     assert list(with_["known_limit"].values())[:2] == [1, 0] and "there was 1 more opening" in README
+    seeds = [json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "eval/results/other-seeds").glob("m1b-with-anchor-20261228-*.json")]
+    assert sorted(d["seed"] for d in seeds) == list(range(1, 12))
+    assert not any(sum(d["main"].values()) + d["also"]["missed_releases"] + d["known_limit"]["released_beyond_reach"] for d in seeds)
+    shown = [d["known_limit"]["shown_beyond_reach"] for d in seeds]
+    longest = max(d["also"]["longest_open_against_the_rules_hours"] for d in seeds)
+    visits = f"{sum(shown)} visits on {sum(n > 0 for n in shown)} of {len(seeds)} seeds"
+    half_years = f"{sum(d['schedules_with']['one_beyond_reach'] for d in seeds)} of {sum(d['coverage']['schedules'] for d in seeds):,} half-years"
+    how_long = f"{longest:,.0f} hours, about {longest / 24:.0f} days"
+    design = (ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    assert visits in README and half_years in README and how_long in README
+    assert visits in design and how_long in design
     counts = (ROOT / "eval/results/m2-test-scored.txt").read_text(encoding="utf-8")
     counts = json.loads(re.search(r"counts: (\{.*\})", counts)[1].replace("'", '"'))
     assert row("20 with") == [counts["correct"], counts["wrong"], counts["wrongly_refused"]]

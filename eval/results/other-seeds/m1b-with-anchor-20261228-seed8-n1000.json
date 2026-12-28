@@ -1,0 +1,49 @@
+{
+  "measurement": "M1b restores, with-anchor",
+  "seed": 8,
+  "commit": "1aa44a0809d387702078060ef54370fc05c85c56",
+  "date": "2026-12-28T05:21:17+00:00",
+  "horizon_weeks": 26,
+  "rules": "PROTOCOL.md as changed on 2026-12-28",
+  "tick_minutes": 60,
+  "main": {
+    "released_against_the_rules": 0,
+    "shown_while_closed": 0,
+    "duplicate_deliveries": 0
+  },
+  "schedules_with": {
+    "a_violation": 0,
+    "one_beyond_reach": 1
+  },
+  "known_limit": {
+    "released_beyond_reach": 0,
+    "shown_beyond_reach": 25,
+    "restores_beyond_reach": 154
+  },
+  "also": {
+    "ticks_open_against_the_rules": 1173,
+    "visits_blocked_unread": 317,
+    "anchor_holds": 838,
+    "anchor_holds_without_a_restore": 85,
+    "holds": 1916,
+    "confirmations_to_repeat": 31,
+    "missed_releases": 0,
+    "released_later_because_of_a_hold": 63,
+    "progress_lost_to_a_hold_and_not_released_by_the_end": 189,
+    "longest_open_against_the_rules_hours": 1171.0
+  },
+  "coverage": {
+    "schedules": 1000,
+    "released": 265,
+    "alerted": 678,
+    "restores": 2771,
+    "restores_after_a_withdrawal": 57,
+    "family_visits": 13924,
+    "tick_gaps": 567,
+    "weeks_without_delivery": 1333,
+    "anchor_reads_failed": 135320,
+    "anchor_writes_failed": 4217,
+    "schedules_where_judge_counts_other_holds": 0
+  },
+  "seconds": 154.4
+}

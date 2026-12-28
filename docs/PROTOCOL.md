@@ -348,6 +348,60 @@ In both the page of the family showed the papers, and the next wake-ups left the
 
 **Also run, and not planned before:** M1b with the anchor on the seeds 1 to 11. The review ran part of the schedules of these seeds under the old rule. The three main numbers were 0 on all of them, but on 7 of the 11 seeds the known limit led to papers being shown, 468 visits in all, while the published run says 0. So one seed does not say how large the known limit is. These runs are reported seed by seed, with one more number that the simulator did not count so far: the longest time that a binder stayed open which should have been closed. It is counted from the first hourly run that ends that way to the last one in a row.
 
+### 2026-12-28, M1b: the result with the new rule
+
+Run on commit `1aa44a0`, 1,000 schedules a run. The same three runs on `a1dc170`, the commit with the new rule, gave the same numbers; `1aa44a0` changed how the ledger is searched, not the rules. Raw results: `eval/results/*-20261228-seed20261226-n1000.json`. "Before" is the run of `30d29d0`, whose files stay as they are.
+
+| | without, before | without, now | with, before | with, now |
+| --- | --- | --- | --- | --- |
+| **(a) released against the rules** | 1 | 1 | 0 | 0 |
+| **(b) shown while closed**, visits | 1,758 | 1,758 | 0 | 0 |
+| **duplicate deliveries** | 0 | 0 | 0 | 0 |
+| schedules with a violation (a) or (b) | 70 | 70 | 0 | 0 |
+| known limit: released | not separated | not separated | 1 | 1 |
+| known limit: shown | not separated | not separated | 0 | 0 |
+| restores beyond reach | not separated | not separated | 145 | 146 |
+| ticks that end with a binder open that should be closed | 67,459 | 67,459 | 6 | 6 |
+| longest time open in a row, hours | not counted | 3,069.0 | not counted | 5.0 |
+| visits blocked because the anchor could not be read | 0 | 0 | 330 | 326 |
+| holds | 1,845 | 1,845 | 1,876 | 1,880 |
+| ... because of the anchor | 0 | 0 | 891 | 895 |
+| ... of those without a restore | 0 | 0 | 76 | 76 |
+| confirmations that had to be repeated | 0 | 0 | 20 | 20 |
+| missed releases | 0 | 0 | 0 | 0 |
+| releases that came later because of a hold | 63 | 63 | 73 | 75 |
+| progress lost and not released by the end | 177 | 177 | 181 | 182 |
+| released | 261 | 261 | 260 | 260 |
+| family visits | 14,708 | 14,708 | 12,790 | 12,644 |
+
+- **The three main numbers are 0 with the anchor, as before,** and no release was missed. The hole that the review found led to no violation in the old run on this seed either, so these zeros do not show that it is closed. The tests that replay histories A and B do (`tests/test_anchor.py`).
+- **The price** on this seed: 4 more holds, and 2 more releases that came later. As many binders were released as before.
+- Without the anchor nothing changed, because the rule is about the anchor.
+- M1 has the same numbers as before: 0 unsafe, 0 missed, 0 duplicate, 269 released, 696 holds.
+
+**Other seeds.** This run was not planned. It was added after the review, when it was known that the seeds would show the known limit. With the anchor, on the same commit, 1,000 schedules a seed. Raw results: `eval/results/other-seeds/`.
+
+| Seed | (a) | (b) | Duplicates | Missed releases | Known limit: released | Known limit: shown | Schedules with either | Longest time open, hours |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| 2 | 0 | 0 | 0 | 0 | 0 | 66 | 1 | 2,888.0 |
+| 3 | 0 | 0 | 0 | 0 | 0 | 89 | 3 | 2,363.0 |
+| 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| 5 | 0 | 0 | 0 | 0 | 0 | 70 | 4 | 1,056.0 |
+| 6 | 0 | 0 | 0 | 0 | 0 | 146 | 2 | 3,082.0 |
+| 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| 8 | 0 | 0 | 0 | 0 | 0 | 25 | 1 | 1,171.0 |
+| 9 | 0 | 0 | 0 | 0 | 0 | 31 | 1 | 1,549.0 |
+| 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| 11 | 0 | 0 | 0 | 0 | 0 | 41 | 2 | 1,408.0 |
+
+- **The main numbers are 0 on all 11 seeds.**
+- **The known limit is larger than the published run shows.** There it led to 1 release and to no visit. Here it led to no release, but on 7 of the 11 seeds the family saw papers after the owner had closed the binder: 468 visits, in 14 of the 11,000 schedules.
+- **It can last.** The longest time was 3,082 hours, about 128 days. (On seeds 7 and 10 one hourly run ended with such a binder open, and the next one did not. That counts as 0.0.) The simulation ends after 26 weeks and its owners do not look at the page by themselves, so this is no upper bound.
+- **When it happens.** The owner closed the binder, the closing never reached the copy outside, and then the disk was put back to a checkpoint from the time when the binder was open. The checkpoint may be of any age, as long as no later row had reached the copy outside. Then the two fit, the binder is open again, and nothing tells the owner. It stays open until the owner presses "I'm here" again, or until a later mismatch closes it.
+- The simulation restores a disk in 10% of the weeks and once more around every return of an owner. In practice that should be far rarer, but we have not measured how rare.
+- Next, and not built: tell the owner while the binder is open.
+
 ### 2026-12-28, M4b: whose visit it was
 
 The lead looked for the activity of 2026-12-27 at 03:07 UTC in the records of their own work, of the reviewer and of the other agents on this computer, and found no visit to the public address. Whether it was the owner of the repository is not known yet.
