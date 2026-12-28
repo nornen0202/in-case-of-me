@@ -4,7 +4,7 @@ In Case of Me sleeps on a Fly.io Sprite. It wakes for a few seconds every hour t
 
 This page says how it works and why. The numbers we promise to measure are in [PROTOCOL.md](PROTOCOL.md). What we found out about the platform is in [platform-verification.md](platform-verification.md).
 
-**Status, December 27, 2026:** the release logic, storage, the inbox, the anchor, the try-it page and the daily recheck of its answers run on the Sprite. When the binder is open, the family's own page shows the same binder as the try-it page, with its documents and the six prepared questions. A public page, `/proof`, shows the agent's own records. Asking in your own words was only measured. It is not part of the public service. Box is not connected.
+**Status, December 28, 2026:** the release logic, storage, the inbox, the anchor, the try-it page and the daily recheck of its answers run on the Sprite. When the binder is open, the family's own page shows the same binder as the try-it page, with its documents and the six prepared questions. A public page, `/proof`, shows the agent's own records. Asking in your own words was only measured. It is not part of the public service. Box is not connected.
 
 ## The rule that matters most
 
@@ -52,15 +52,15 @@ The end of the ledger is also kept outside the Sprite: one small record in Pinec
 | gone, although the ledger says there was one | the same |
 | not readable, or the connection to it is missing | see below |
 
-A mismatch holds in every phase but one. If both sides say `RELEASED`, the binder stays open and only the epoch goes up. If the disk says `RELEASED` and the anchor does not, the binder closes.
+A mismatch holds in every phase, and closes a binder that is open. That is also so if both sides say `RELEASED`. Steps towards opening wait for the anchor, so a row that is missing there can only be a step back, and one of those may be the owner closing the binder. The price: restoring a checkpoint while the binder is rightly open closes it too, and the family has to wait for a new round.
 
-**Steps towards opening need the anchor.** Another missed cycle, `ALERTING`, `AWAITING_CONFIRMATION` and `RELEASED` are saved only after the comparison was fine and the new end was written outside. If that fails, the step is not made and the next tick tries again. When the contact confirms and the anchor cannot be reached within 6 seconds, the binder stays closed, the confirmation is not stored, and the page asks the contact to press again in a moment. The same form still works.
+**Steps towards opening need the anchor.** Another missed cycle, `ALERTING`, `AWAITING_CONFIRMATION` and `RELEASED` are saved only after the comparison was fine and the new end was written outside. If that fails, the step is not made and the next tick tries again. One call to Pinecone may take 1.5 seconds from beginning to end, also if its reply trickles in. When the contact confirms and the anchor cannot be reached within 6 seconds, the binder stays closed, the confirmation is not stored, and the page asks the contact to press again in a moment. The same form still works.
 
 **Steps back never wait for it.** The owner's answer, the contact's "is fine", a hold and closing the binder are saved at once, and the anchor follows when it can. The request itself gives it two seconds. If that was not enough, the web service goes on in the background for up to 30 seconds (`app/follower.py`): it waits for the connection without locking the database, and then brings the anchor up to date. After that it is up to the next hourly tick.
 
 **A missing connection counts as "not readable".** Once a ledger has had an anchor, it is never treated as one without. If the connection's id gets lost from the settings, no step towards opening is made and the family's page shows nothing, and both the tick's output and the first page say so. A ledger that never had an anchor works without one. `ops/deploy.py` stops when the connection is not set, unless `--without-anchor` is passed.
 
-**The family's link asks every time.** That is true for every single document too. A page opens only if the anchor was read and fits. If it cannot be read, the page says so, shows nothing and tries again by itself after 15 seconds. If a restore took the disk back while both sides say the binder is open, the first visit brings the ledger back in step, looks once more and then shows the binder. So a restored disk cannot show an open binder in the minutes before the next tick.
+**The family's link asks every time.** That is true for every single document too. A page opens only if the anchor was read and fits. If it cannot be read, the page says so, shows nothing and tries again by itself after 15 seconds. If the disk does not fit the anchor, the visit itself closes the binder and shows nothing. So a restored disk cannot show an open binder in the minutes before the next tick.
 
 The write goes out before the local change is final, so the anchor can be ahead if the process dies or the reply is lost in between. Then the next tick finds a mismatch and starts again from zero, which is late but safe.
 
@@ -79,7 +79,7 @@ The try-it page uses the same code with a table of its own instead of Pinecone (
 
 - Unit tests for each transition, and named tests for each boundary (`tests/test_boundaries.py`), one second before and after.
 - Hypothesis tests that try random orders and timings of events. They check that `RELEASED` is entered exactly when the three conditions in PROTOCOL.md hold, that only the owner leaves it, and that no idempotency key is ever used twice.
-- A simulator (`eval/simulate.py`) that runs 1,000 random half-years through the real engine, with failed deliveries, missing ticks and restored disks mixed in. Its judge does not read the engine's state. It works from what was sent and what people did, with its own copy of the thresholds. A test weakens the rules on purpose and checks that the judge notices.
+- A simulator (`eval/simulate.py`) that runs 1,000 random half-years through the real engine, with failed deliveries, missing ticks and restored disks mixed in. Its judge works from what was sent and what people did, with its own copy of the thresholds. It takes two things from the engine: whether the binder is open at that moment, and the report that everything started again because the anchor did not fit. A test weakens the rules on purpose and checks that the judge notices.
 
 ## Memory: one event, one transaction
 
@@ -164,7 +164,17 @@ A visitor can save one checkpoint and restore it (`demo/outside.py`). The Sprite
 
 Two scenes show what it is for. The owner answers, a restore erases the answer, and the contact confirms: the binder stays closed. Or the owner closes an open binder, and a restore opens it again: the family gets no documents. The page then says what would have happened without the copy outside. For the first scene it asks the same rules without the copy. For the second it follows from the restored disk, which says that the binder is open.
 
-Demo data is in a separate database file. A session ends 30 minutes after it was last used and is deleted at the next visit or tick, and one visitor cannot reach another's.
+Demo data is in a separate database file, and one visitor cannot reach another's.
+
+### What keeps visitors out of each other's way
+
+- **A copy comes with the first press.** Looking at the page stores nothing. It shows a first day that is the same for everyone.
+- **A copy ends 30 minutes after it was last used** and is deleted at the next new copy or tick.
+- **There are at most 500.** When they are all taken, a new visitor gets the place of the copy that was not used for the longest time, but never one that was used in the last 5 minutes. If there is none, the new visitor is told to come back in a few minutes (503). So someone who asks for hundreds of copies can keep new visitors out for a while, but cannot end the story of one who is in the middle of it.
+- **One press skips at most 3 weeks,** which is the longest button, **and a story ends after 2 years.** Then the page offers to start over.
+- **Presses are handled one after the other.** Who waits longer than 2 seconds, or finds 20 others waiting, is asked to press again (503). The other pages do not wait for this.
+
+A request with more than 64 KB is refused before it is read (`app/limits.py`). No form of the app comes near that.
 
 ## The proof page
 

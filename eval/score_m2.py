@@ -2,7 +2,11 @@
 
 Use: python score_m2.py <key json> <results json> <binder folder> [id map json]
 
-Rules, fixed before the test run
+The lead wrote these rules before the test run, at 02:58 KST on 2026-12-27, outside this repository. The
+run began at 03:03. This copy came in after it (`f305758`), so git cannot show that order. What git shows from
+before the run is the SHA-256 of the answer key and, in docs/PROTOCOL.md, what is scored (`8d344a6`).
+
+Rules
 - Refused: no quotes.
 - Question without an answer in the binder: a refusal is right (rightly_refused), anything else is answered_unanswerable.
 - Question with an answer: a refusal is wrongly_refused.

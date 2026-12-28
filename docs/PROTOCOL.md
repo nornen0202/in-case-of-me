@@ -34,7 +34,7 @@ Only what was recorded since the last hold counts for all three. A hold happens 
 - Three of the four methods below are extractive: lines copied from the documents. The fourth lets a model write a short answer, which counts only together with a quote that code has found in the documents.
 - Dev set: 10 questions in `eval/questions_dev.json`. The implementer may look at these and tune against them.
 - Tuning set: 12 questions (8 answerable, 4 not) in `eval/questions_tune.json`, written by the project lead. The retrieval settings and the refusal threshold are chosen on this set only, against the real index: the threshold at which no unanswerable question is answered, and of those the one that wrongly refuses the fewest.
-  - Four methods are compared there, once each. The methods and the rule for the choice were written down before any of them was run against the real index with these questions. The rules for D's model, fallback and failed calls were added after A, B and C had been run and before D was.
+  - Four methods are compared there, once each. The methods and the rule for the choice were written down before any of them was run against the real index with these questions. A first version of the rules for D was written then too (`5231400`). The rules for its model, its fallback and failed calls were changed after A, B and C had been run and after D's first model had answered 429 twice (V7), and before any of these questions was scored with D (`858fc99`).
     - A, `passages`: word overlap within the passages found.
     - B, `lines`: search over single lines.
     - C, `reranked`: search over single lines, then Pinecone's hosted reranker.
@@ -140,7 +140,7 @@ Run once with the answer settings of commit `5dad51b`. Raw results: `eval/result
 | 6 without | | | | 6 | 0 |
 
 - All 17 answers carry quotes that stand in the fictional documents word for word.
-- 26 questions took 27 calls. One call failed at the service (502) and worked the second time. No question ended as "call failed". One quote failed the check (q19), and C answered there with a refusal.
+- 26 questions took 27 calls. One call failed at the service (502) and worked the second time. OpenRouter's count for the day went from 13 to 35 in the same time, which is 22 and not 27. The raw results do not say why, so this is not explained. No question ended as "call failed". One quote failed the check (q19), and C answered there with a refusal.
 - To score it again: `python eval/score_m2.py eval/questions_test_key.json eval/results/m2-test-raw.json demo/binder eval/questions_test_idmap.json`. The output is `eval/results/m2-test-scored.txt`.
 - `top_k` is 12 in the tuning result and 6 in the raw test result. This is a difference in what was written down, not in the settings: the model got 6 passages both times, and 12 is the number of lines that the fallback looks at.
 
@@ -171,7 +171,7 @@ Main result. All three have to be 0 with the anchor:
 - (b) shown while closed: a family visit gets the documents although the binder is not open by what really happened,
 - duplicate deliveries, as in M1.
 
-The known limit, counted apart. The class is decided in code at the moment of the restore (`Judge.restored_to`), before anything follows from it: an answer of the owner, or the contact's "is fine", came after the copy was made, and since the copy nothing reached the anchor. Then no trace of the lost time exists anywhere. The class ends with the next hold or the owner's next answer. Violations (a) and (b) inside it are reported as they are, but not in the main result.
+The known limit, counted apart. The class is decided in code at the moment of the restore (`Judge.restored_to`), before anything follows from it: an answer of the owner, or the contact's "is fine", came after the copy was made, and since the copy nothing reached the anchor. Then no trace of the lost time exists anywhere. The class ends with the next hold or the owner's next answer. Violations (a) and (b) inside it are reported as they are, but not in the main result. (Added on 2026-12-28, the class is the same: with a closed binder, a copy older than two hours is still noticed by the gap in time, and that hold ends the class. With an open binder the age of the copy does not matter, because a gap does not close it. DESIGN.md, "Known limits", says the same.)
 
 Also reported, without a target: ticks that end with a binder open that should be closed, visits blocked because the anchor could not be read, holds because of the anchor, those of them without a restore (the anchor was ahead after a lost reply), confirmations that had to be repeated, missed releases, later releases, and progress lost and not released by the end.
 
@@ -347,3 +347,18 @@ In both the page of the family showed the papers, and the next wake-ups left the
 **What will be run,** on the commit with the new rule: M1 and both versions of M1b with `--schedules 1000 --seed 20261226`, as before. The earlier result files stay, and the old and new numbers are reported next to each other. If (a), (b), the duplicates or the missed releases are not 0, the judge is not touched and the numbers are reported as they are.
 
 **Also run, and not planned before:** M1b with the anchor on the seeds 1 to 11. The review ran part of the schedules of these seeds under the old rule. The three main numbers were 0 on all of them, but on 7 of the 11 seeds the known limit led to papers being shown, 468 visits in all, while the published run says 0. So one seed does not say how large the known limit is. These runs are reported seed by seed, with one more number that the simulator did not count so far: the longest time that a binder stayed open which should have been closed. It is counted from the first hourly run that ends that way to the last one in a row.
+
+### 2026-12-28, M4b: whose visit it was
+
+The lead looked for the activity of 2026-12-27 at 03:07 UTC in the records of their own work, of the reviewer and of the other agents on this computer, and found no visit to the public address. Whether it was the owner of the repository is not known yet.
+
+- If it was one of us, the stretch ended at 03:07 by the rule for M4b, and did not last 24 hours.
+- From 03:08 until the final reading, 24.6 hours, the usage by the hour shows no visit.
+
+### 2026-12-28, what git shows about the order of rules and runs
+
+An independent review compared the dates. In three places the order that we claim cannot be seen in the history, or was described too strongly:
+
+- **M1.** The rules as changed on 2026-12-26 and 27 came into the repository in the same commit as the numbers of the first run with them (`40d0660`: 0 unsafe, 0 missed, 0 duplicate, 269 released, 696 holds). That run was made on a copy whose commit is not in this repository, and the note about it was lost when this document was translated (`2ec951a`). So git does not show that those rules came first. The published result was run after them, on `d36ef79`, and has the same numbers.
+- **M2, the scoring.** The scorer came in after the raw results (`f305758` after `5b4a06c`). The lead wrote its rules before the run, outside the repository: at 02:58 KST, and the run began at 03:03. Git shows from before the run the SHA-256 of the answer key and what is scored, under M2 above (`8d344a6`).
+- **M4b.** What is read at both ends was written down before the start. How the end is calculated was decided after the start and before the final reading (`7ff44ae`).

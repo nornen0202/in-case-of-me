@@ -64,6 +64,30 @@ def test_the_numbers_are_those_of_the_result_files():
     assert row("6 without") == [counts["answered_unanswerable"], counts["rightly_refused"]]
 
 
+def test_the_numbers_about_the_running_cost_are_those_that_were_read():
+    read = json.loads((ROOT / "eval/results/m4b-20261228.json").read_text(encoding="utf-8"))
+    said = next(line for line in README.splitlines() if line.startswith("**What does it cost to run?**"))
+    record, shown, value = read["from_the_agents_record"], read["3_shown_by_fly"], read["2_at_published_prices"]
+    assert f"{read['hours']['between_the_readings']:.1f} hours" in said and "one visit by somebody we do not know" in said
+    assert len(read["by_time"]["activity_that_is_not_a_scheduled_wake_up"]) == 1
+    assert f"woke up {record['scheduled_wake_ups']} times" in said
+    assert f"asked the model {record['recheck_of_december_28']['model_calls']} questions" in said
+    assert f"used {read['1_usage_in_the_stretch']['cpu_time_sec']['difference']:.0f} seconds of CPU time" in said
+    assert "from {} to {} cents".format(*shown["cents"]) in said
+    assert not value["used_as_a_result"] and value["check"]["month_at_published_prices"] < value["check"]["month_shown"] / 2
+    assert "less than half" in said and "$" not in said  # so no cost per month either
+
+
+def test_what_right_means_and_which_answers_leave_something_out_is_said():
+    scored = (ROOT / "eval/results/m2-test-scored.txt").read_text(encoding="utf-8")
+    missing = re.search(r"'answer_text_missing_fact': (\d+)", scored)[1]
+    raw = json.loads((ROOT / "eval/results/m2-test-raw.json").read_text(encoding="utf-8"))["questions"]
+    answered = [q for q in raw if not q["refused"]]
+    assert f"In {missing} of the {len(answered)} answers" in README and f"answer_text_missing_fact: {missing}" in README
+    broken = next(q["answered"] for q in raw if q["id"] == "q24")
+    assert broken.endswith("(") and f'"{broken}"' in README
+
+
 def test_the_steps_of_the_first_minute_work_as_written(tmp_path):
     steps = re.findall(r"^\d\. (.+)$", README.split("## Try it in 60 seconds")[1].split("\n## ")[0], re.M)
     named = [re.findall(r"\*\*(.+?)\*\*", step) for step in steps]

@@ -190,6 +190,7 @@ def test_the_numbers_are_those_of_the_stored_results():
                       "wrongly_refused": MEASURED["wrongly_refused"], "rightly_refused": MEASURED["refused"]}
     assert MEASURED["correct"] + MEASURED["wrong"] + MEASURED["wrongly_refused"] == MEASURED["answerable"]
     assert MEASURED["refused"] == MEASURED["unanswerable"]
+    assert f"'answer_text_missing_fact': {MEASURED['short_answer_misses_a_fact']}," in scored
 
 
 # --- What the pages say about themselves ---

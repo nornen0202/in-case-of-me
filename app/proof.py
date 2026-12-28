@@ -110,4 +110,5 @@ MEASURED = {
     "schedules": 1000, "restores": 2741, "against_the_rules": 0, "shown_while_closed": 0, "duplicates": 0,
     "known_limit": 1, "without_shown": 1758, "without_released": 1,
     "answerable": 20, "correct": 16, "wrong": 1, "wrongly_refused": 3, "unanswerable": 6, "refused": 6,
+    "short_answer_misses_a_fact": 6,
 }

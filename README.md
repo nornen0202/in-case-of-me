@@ -47,7 +47,7 @@ Deepgram was only tried, and Box is not connected.
 
 ## What we measured
 
-The rules were written down before each run. Where they changed, [PROTOCOL.md](docs/PROTOCOL.md) says when and why.
+The rules are in [PROTOCOL.md](docs/PROTOCOL.md), with every change and the reason for it. Most were committed before the run they are for. [Where git cannot show that](docs/PROTOCOL.md#2026-12-28-what-git-shows-about-the-order-of-rules-and-runs), it says so.
 
 **Does it open when it should not?** 1,000 simulated half-years each, with failed deliveries, missed wake-ups and restored disks.
 
@@ -69,10 +69,12 @@ The rules were written down before each run. Where they changed, [PROTOCOL.md](d
 | 20 with an answer in the binder | 16 | 1 | 3, wrongly |
 | 6 without | | 0 | 6, rightly |
 
+- "Right" is judged by the quotes: every quote is in the papers word for word, at least one comes from a paper that the answer key names, and the facts that the key asks for are in the quotes. The short answer above a quote is not scored.
+- In 6 of the 17 answers the short answer does not have a fact in the words of the key (`answer_text_missing_fact: 6`). One of the 6 is the wrong answer. Another breaks off in the middle, "Daniel's policy is for $400,000, and the writer (", and still counts as right, because its quote is complete.
 - One fictional binder and 26 questions are a small test. [All of the mistakes](docs/PROTOCOL.md#2026-12-27-result-of-the-m2-test-set-and-what-follows-from-it) are listed.
 - The six questions on the try-it page were picked afterwards. They are examples, not evidence.
 
-**What does it cost to run?** M4 is being measured. [What will be read, and how](docs/PROTOCOL.md#2026-12-27-m4a-and-m4b-what-the-running-cost-is-written-before-the-reading), was written down first.
+**What does it cost to run?** Over one quiet day (M4b, 25.6 hours, one visit by somebody we do not know) the agent woke up 25 times, asked the model 6 questions and used 90 seconds of CPU time. Fly.io's own figure for the month went from 7 to 11 cents in that time, with a deployment before the start mixed in. Our calculation from the published prices came to less than half of Fly.io's figure, so we do not give a cost per month. [What was read, and how](docs/PROTOCOL.md#2026-12-28-m4b-the-end-and-the-result). The figure for the whole event is read right before the submission.
 
 ## What the model does, and does not
 

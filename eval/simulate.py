@@ -7,9 +7,9 @@
 Each schedule runs the same engine, state machine and outbox as the live app, on a
 simulated clock with one tick per hour. No model, no network.
 
-The judge (`Judge`) does not look at the engine's state. It keeps its own record of what
-was delivered and what people did, and works out from docs/PROTOCOL.md whether a release was
-allowed. Its thresholds are written down here again on purpose, so a wrong default in
+The judge (`Judge`) keeps its own record of what was delivered and what people did, and works
+out from docs/PROTOCOL.md whether a release was allowed. From the engine it takes two things:
+whether the binder is open at that moment, and the report of a hold because the anchor did not fit. Its thresholds are written down here again on purpose, so a wrong default in
 `core.machine.Config` shows up as unsafe releases instead of moving both sides at once.
 """
 

@@ -81,6 +81,7 @@
       <tr><th>Answer is not in the binder</th><td>{{ measured.refused }} of {{ measured.unanswerable }} refused</td></tr>
     </tbody></table>
     <p class="note">Of the other {{ measured.answerable - measured.correct }}, {{ measured.wrong }} was answered wrongly and {{ measured.wrongly_refused }} were refused although the answer was there. The binder is made up, and so were the questions.</p>
+    <p class="note" id="correct-means">“Correct” is about the quotes: they are in the papers word for word, one of them comes from the right paper, and they hold the facts that were asked for. The short answer above a quote was not scored. In {{ measured.short_answer_misses_a_fact }} of the {{ measured.correct + measured.wrong }} answers it does not have a fact in the words of the answer key, and one of those breaks off in the middle of a sentence.</p>
   </div>
   </div>
   {% if repository %}<p><a href="{{ repository }}">The code, the protocol and the raw results</a></p>{% endif %}
