@@ -326,7 +326,7 @@ curl "http://sprite.internal/v1/gateway/pinecone/[connection id]/indexes/your-in
 [200] list indexes: 0.09s, 14 bytes
     {"indexes":[]}
 [201] create an index that embeds text: 0.22s, 674 bytes
-    {"name":"icm-vault","vector_type":"dense","metric":"cosine","dimension":1024,"status":{"ready":false,"state":"Initializing"},"host":"icm-vault-g3smstb.svc.aped-4627-b74a.pinecone.io","spec":{"serverless":{"region":"us-east-1","cloud":"aws","read_capacity":{"mode":"OnDemand","status":{"state":"Ready","current_shards":null,"current_replicas":null}}}},"deletion_protection":"disabled","tags":null,"embed":{"model":"llama-text-embed-v2","field_map":{"text":"text"},"dimension":1024,"metric":"cosine","write_parameters":{"truncate":"END","dimension":1024,"input_type":"passage"},"read_parameters":{"truncate":"END","dimension":1024,"input_type":"query"},"vector_type":"dense"}}
+    {"name":"icm-vault","vector_type":"dense","metric":"cosine","dimension":1024,"status":{"ready":false,"state":"Initializing"},"host":"[index host]","spec":{"serverless":{"region":"us-east-1","cloud":"aws","read_capacity":{"mode":"OnDemand","status":{"state":"Ready","current_shards":null,"current_replicas":null}}}},"deletion_protection":"disabled","tags":null,"embed":{"model":"llama-text-embed-v2","field_map":{"text":"text"},"dimension":1024,"metric":"cosine","write_parameters":{"truncate":"END","dimension":1024,"input_type":"passage"},"read_parameters":{"truncate":"END","dimension":1024,"input_type":"query"},"vector_type":"dense"}}
     index: icm-vault | embeds text: True
 [403] add text (guess: base): 0.01s, 63 bytes
     {"error":"endpoint is not supported by the Pinecone connector"}

@@ -60,6 +60,7 @@ _SECRETS = [
     (re.compile(r"\b\d+-\[uuid\]"), "[org id]"),
     (re.compile(r"(?m)^(ID:\s+)\S+"), r"\1[id]"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[email]"),
+    (re.compile(r"[\w-]+\.svc\.[\w.-]+\.pinecone\.io"), "[index host]"),  # the name holds the project's id
 ]
 
 

@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -51,6 +52,24 @@ def test_ids_and_this_computers_folders_are_blanked_out():
     assert vp.redact("12-0a1b2c3d-0000-1111-2222-0a1b2c3d4e5f") == "[org id]"
     shown = vp.redact(f"push {vp.ROOT / 'ops' / 'x.py'} and {vp.Path.home() / 'y'}")
     assert str(vp.ROOT) not in shown and str(vp.Path.home()) not in shown and "x.py" in shown
+
+
+def test_no_tracked_file_names_the_host_of_the_index():
+    """Its first part holds the id of the Pinecone project."""
+    host = ".".join(["an-index-a1b2c3d", "svc", "aped-0000-abcd", "pinecone", "io"])
+    assert vp.redact(f'"host":"{host}"') == '"host":"[index host]"'
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=vp.ROOT, capture_output=True, check=True).stdout
+    names = [vp.ROOT / name for name in listed.decode().split("\0") if name]
+    host_name = re.compile(rb"[\w-]+\.svc\.[\w.-]+\.pinecone\.io")
+    assert len(names) > 100 and not [f.name for f in names if f.exists() and host_name.search(f.read_bytes())]
+
+
+def test_the_example_settings_are_names_without_values():
+    lines = (vp.ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    names = [line for line in lines if line and not line.startswith("#")]
+    assert names and all(re.fullmatch(r"ICM_[A-Z_]+=", name) for name in names)
+    code = "".join((vp.ROOT / f).read_text(encoding="utf-8") for f in ("app/settings.py", "gateway/client.py", "ops/deploy.py"))
+    assert all(name[:-1] in code or name.startswith("ICM_CONNECTION_") for name in names)
 
 
 def test_wake_summary_leaves_out_requests_that_found_it_awake():

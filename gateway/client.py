@@ -1,8 +1,7 @@
 """Calls outside services through the Sprites connector gateway.
 
 The gateway attaches the service credential outside the Sprite, so this code never has
-one. The address comes from settings: the documented form is in `.env.example`, and it
-stays a setting until ops/verify has confirmed it on a real Sprite.
+one. The address and the ids of the connections are settings, named in `.env.example`.
 """
 
 from __future__ import annotations
