@@ -3,6 +3,8 @@ name = "in-case-of-me"
 version = "0.1.0"
 description = "A personal agent that sleeps on a Fly.io Sprite, checks in once a week, and hands the family binder over if you stop answering."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "app/static/fonts/*-OFL.txt"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
@@ -17,7 +19,7 @@ dependencies = [
 dev = ["pytest>=8", "hypothesis>=6.100"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]  # the first that knows the two license fields
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

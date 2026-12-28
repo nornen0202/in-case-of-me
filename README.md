@@ -147,3 +147,7 @@ python -m ops.deploy --org ORG                      # later versions; the data s
 ```
 
 This also sets the hourly schedule. It stops if the Pinecone connection is not set, because without it there is no copy outside. `--without-anchor` goes on anyway. Without the OpenRouter connection there is no daily recheck. Only committed files that the service needs are copied. The Sprite must have a spend limit first. `--public` opens its address to everyone.
+
+## License
+
+The code, the documents and the made-up papers are under the [MIT License](LICENSE). The fonts Literata and Commissioner are under the SIL Open Font License, and its text is in [app/static/fonts](app/static/fonts).
