@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A personal agent that sleeps on a Fly.io Sprite, checks in once a week, and hands the family binder over if you stop answering."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "app/static/fonts/*-OFL.txt"]
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
