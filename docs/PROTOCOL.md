@@ -326,3 +326,24 @@ The difference is 4 cents. It is an upper limit, with one deployment and the vis
 - Sent in an hour: 881 to 4,826 bytes, except in two. In the hour of the daily recheck (2026-12-28 01:00 UTC, 6 model calls) it was 34,051, and in the hour from 03:00 UTC on 2026-12-27 it was 85,478.
 - In that hour the scheduled run at 03:00 sent 4,661 bytes. In the minute from 03:07 there was activity that is not a scheduled run: 3.05 CPU seconds, 1,483 bytes received and 80,817 sent. Who it was is not known. The record of our own visits has none in the stretch.
 - As decided before, the result is reported as "with visitors".
+
+### 2026-12-28, M1b: a disk that does not fit closes the binder in every phase, written before the new runs
+
+An independent review of `7ff44ae` found a hole in the rule for an open binder. When the disk and the copy outside did not fit but both said "open", the binder stayed open. The reason given was that nobody had closed it. The review showed two histories in which that is wrong. In both, the owner closes the binder, that row never reaches the copy outside, and then the disk is put back:
+
+- **A.** The checkpoint was made while the binder was open. Other rows came after it and did reach the copy outside, such as a delivered letter. Only the closing did not.
+- **B.** The checkpoint was 32 days old, from the first time the binder was open. The owner had closed it, it was opened a second time, and both had reached the copy outside. Only the second closing did not.
+
+In both the page of the family showed the papers, and the next wake-ups left the binder open. The judge of the simulation counts A as a violation and not as the known limit, but the runs had not come across it.
+
+**The rule now:** if the disk and the copy outside do not fit, everything starts again in every phase. An open binder closes, whatever the copy outside says.
+
+**Why.** A step towards opening is saved only after the copy outside has it. So the rows that can be missing there are the ones that go back: the owner's answer, a closing, a hold. "Open on both sides" is therefore no sign that nobody closed it.
+
+**The price.** If a checkpoint is restored while the binder is rightly open, it closes too. The family then has to wait for a new round: three missed check-ins, 72 hours and a new confirmation.
+
+**What stays the same.** The judge, the definitions of (a), (b) and duplicate deliveries, the class of the known limit, the drawing of people, restores and failures, and the seed. The rows that the old rule wrote (`AnchorRealigned`) are still read, and no new ones are written.
+
+**What will be run,** on the commit with the new rule: M1 and both versions of M1b with `--schedules 1000 --seed 20261226`, as before. The earlier result files stay, and the old and new numbers are reported next to each other. If (a), (b), the duplicates or the missed releases are not 0, the judge is not touched and the numbers are reported as they are.
+
+**Also run, and not planned before:** M1b with the anchor on the seeds 1 to 11. The review ran part of the schedules of these seeds under the old rule. The three main numbers were 0 on all of them, but on 7 of the 11 seeds the known limit led to papers being shown, 468 visits in all, while the published run says 0. So one seed does not say how large the known limit is. These runs are reported seed by seed, with one more number that the simulator did not count so far: the longest time that a binder stayed open which should have been closed. It is counted from the first hourly run that ends that way to the last one in a row.
