@@ -29,7 +29,7 @@ from core.machine import ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
-from demo.sessions import DemoSessions
+from demo.sessions import MAX_WAITING, Busy, DemoSessions, NoRoom
 from gateway.anchors import PineconeAnchors
 from gateway.client import GatewayError, HttpGateway
 
@@ -38,7 +38,10 @@ FRESH = (f"request-{n}" for n in count())
 
 
 def press(client, url, **data):
-    """Send a form that was opened just now."""
+    """Send a form that was opened just now. The longest skip is three weeks, so a longer one is two forms."""
+    if url == "/demo/skip" and type(data.get("days")) is int and data["days"] > 21:
+        press(client, url, days=21)
+        data["days"] -= 21
     return client.post(url, data={"request_id": next(FRESH)} | data)
 
 
@@ -64,6 +67,7 @@ class Home:
         }), encoding="utf-8")
         manage.init(self.engine, example)
         self.client = TestClient(create_app(self.settings, clock=self.clock, anchors=anchors), follow_redirects=False)
+        self.demo = self.client.app.state.demo
 
     def token(self, who):
         role = who if who in ("owner", "contact") else "family"
@@ -189,15 +193,15 @@ def test_demo_visitors_do_not_share_anything(home):
 
 def test_demo_rejects_odd_input_and_ended_sessions(home):
     client = home.client
-    assert press(client, "/demo/skip", days=7).status_code == 409
-    client.get("/demo")
-    for days in ("0", "-1", "61", "x"):
+    for days in ("0", "-1", "22", "x"):
         assert press(client, "/demo/skip", days=days).status_code == 422
     assert press(client, "/demo/act", action="release").status_code == 422
     assert client.get("/demo/skip").status_code == 405
-    press(client, "/demo/skip", days=60)
+    assert not client.cookies  # nothing of this made a copy
+    press(client, "/demo/skip", days=42)
+    assert phase(client) != "ACTIVE"
     client.post("/demo/restart")
-    assert phase(client) == "ACTIVE"
+    assert phase(client) == "ACTIVE" and not client.cookies
 
 
 # --- Commands ---
@@ -522,7 +526,6 @@ def test_a_recheck_adds_one_line_and_leaves_the_answer_alone(real_binder, tmp_pa
 
 
 def open_binder(client):
-    client.get("/demo")
     press(client, "/demo/skip", days=24)
     press(client, "/demo/act", action="confirm", episode=hidden(client.get("/demo"), "episode"))
 
@@ -535,7 +538,7 @@ def real_binder(tmp_path):
 
 def test_each_button_shows_the_prepared_answer_and_quote_letter_by_letter(real_binder):
     client = real_binder
-    assert client.get("/demo/binder", params={"question": "water"}).status_code == 409
+    assert client.get("/demo/binder", params={"question": "water"}).status_code == 403
     open_binder(client)
     page = client.get("/demo/binder").text
     assert re.findall(r'name="question" value="([^"]*)"', page) == [b["id"] for b in BUTTONS]
@@ -614,7 +617,6 @@ def test_a_button_whose_quote_is_not_in_the_named_document_is_not_offered(tmp_pa
 
 def test_another_visitor_cannot_answer_for_this_family(home):
     mine, other = home.client, TestClient(home.client.app, follow_redirects=False)
-    mine.get("/demo"), other.get("/demo")
     press(mine, "/demo/skip", days=24)
     episode = hidden(mine.get("/demo"), "episode")
     press(other, "/demo/act", action="confirm", episode=episode)
@@ -633,7 +635,7 @@ def test_a_session_is_deleted_after_30_minutes_without_use(tmp_path):
     old = demo.create()
     real.advance(timedelta(minutes=29))
     assert demo.exists(old)
-    demo.skip(old, timedelta(days=24), "request-1")  # using it starts the 30 minutes again
+    demo.skip(old, timedelta(days=21), "request-1")  # using it starts the 30 minutes again
     real.advance(timedelta(minutes=29))
     assert demo.exists(old)
     real.advance(timedelta(minutes=1))
@@ -647,17 +649,138 @@ def test_a_session_is_deleted_after_30_minutes_without_use(tmp_path):
     demo.store.close()
 
 
-def test_the_number_of_sessions_is_limited_and_the_least_used_goes_first(tmp_path, monkeypatch):
+@pytest.fixture
+def three_at_most(tmp_path, monkeypatch):
     monkeypatch.setattr("demo.sessions.MAX_SESSIONS", 3)
     path, real = tmp_path / "demo.sqlite", SimulatedClock(T0)
     Store(path, disposable=True, create=True).close()
     demo = DemoSessions(path, real)
+    yield demo, real
+    demo.store.close()
+
+
+def test_the_number_of_sessions_is_limited_and_the_least_used_goes_first(three_at_most):
+    demo, real = three_at_most
     sessions = []
     for _ in range(3):
         sessions.append(demo.create())
         real.advance(timedelta(minutes=1))
+    real.advance(timedelta(minutes=3))  # used 6, 5 and 4 minutes ago
     demo.skip(sessions[0], timedelta(days=1), "request-1")  # the oldest, but just used
-    real.advance(timedelta(minutes=1))
     newest = demo.create()
     assert [demo.exists(s) for s in (*sessions, newest)] == [True, False, True, True]
-    demo.store.close()
+
+
+def test_nobody_loses_a_session_in_use_to_a_new_visitor(three_at_most):
+    demo, real = three_at_most
+    sessions = [demo.create() for _ in range(3)]
+    real.advance(timedelta(minutes=4, seconds=59))
+    for _ in range(5):
+        with pytest.raises(NoRoom):
+            demo.create()
+    assert all(map(demo.exists, sessions))
+    demo.forget_old_sessions()  # the hourly run takes only those of 30 minutes
+    assert all(map(demo.exists, sessions))
+    real.advance(timedelta(seconds=1))
+    assert demo.exists(demo.create()) and [demo.exists(s) for s in sessions].count(False) == 1
+
+
+def copies(home):
+    with closing(sqlite3.connect(home.settings.demo_database)) as db:
+        return db.execute("SELECT count(*) FROM demo_sessions").fetchone()[0]
+
+
+def test_looking_at_the_page_makes_no_copy_and_the_first_press_does(home):
+    app = home.client.app
+    pages = [TestClient(app).get("/demo") for _ in range(20)]
+    assert copies(home) == 0 and not any(p.cookies for p in pages)
+    assert all(p.status_code == 200 and 'data-phase="ACTIVE"' in p.text for p in pages)
+    for path, form in [("/demo/skip", {"days": 21}), ("/demo/act", {"action": "check_in"}),
+                       ("/demo/checkpoint", {"action": "save"}), ("/demo/show", {})]:
+        before, new = copies(home), TestClient(app, follow_redirects=False)
+        reply = press(new, path, **form)
+        assert reply.status_code == 303 and new.cookies["icm_demo"] and copies(home) == before + 1
+    assert press(new, "/demo/act", action="check_in").status_code == 303 and copies(home) == before + 1
+
+
+def test_when_every_copy_is_in_use_a_new_visitor_is_told_so(home, monkeypatch):
+    monkeypatch.setattr("demo.sessions.MAX_SESSIONS", 2)
+    mine = home.client
+    press(mine, "/demo/skip", days=21)
+    replies = [press(TestClient(mine.app, follow_redirects=False), "/demo/act", action="check_in") for _ in range(6)]
+    assert [r.status_code for r in replies] == [303] + [503] * 5 and copies(home) == 2
+    assert "have been used in the last 5 minutes" in replies[-1].text and replies[-1].headers["retry-after"] == "300"
+    assert TestClient(mine.app).get("/demo").status_code == 200  # looking is still possible
+    assert press(mine, "/demo/skip", days=3).status_code == 303 and phase(mine) == "AWAITING_CONFIRMATION"
+
+
+def test_a_copy_that_is_gone_says_why(home):
+    press(home.client, "/demo/skip", days=7)
+    with closing(sqlite3.connect(home.settings.demo_database)) as db, db:
+        db.execute("DELETE FROM demo_sessions")
+    gone = press(home.client, "/demo/skip", days=7)
+    assert gone.status_code == 409 and "30 minutes without use" in gone.text and "makes room for the next" in gone.text
+    assert phase(home.client) == "ACTIVE" and not home.client.cookies and copies(home) == 0
+
+
+def test_the_story_ends_after_two_years(home):
+    client = home.client
+    while (reply := press(client, "/demo/skip", days=21)).status_code == 303:
+        pass
+    assert reply.status_code == 409 and "ends after two years" in reply.text and 'action="/demo/restart"' in reply.text
+    day = lambda: int(re.search(r"day (\d+)<", client.get("/demo").text)[1])
+    assert day() == 730 // 21 * 21
+    assert press(client, "/demo/skip", days=3).status_code == 303  # up to the day itself
+    assert press(client, "/demo/act", action="check_in").status_code == 303
+    client.post("/demo/restart")
+    assert day() == 0
+
+
+def test_a_visitor_who_waits_too_long_is_sent_away_and_nothing_changes(home, monkeypatch):
+    monkeypatch.setattr("demo.sessions.WAIT_SECONDS", 0.05)
+    client = home.client
+    press(client, "/demo/skip", days=7)
+    demo = home.demo
+    with demo._one_at_a_time():
+        replies = [press(client, "/demo/skip", days=7), client.get("/demo"), client.get("/demo/binder")]
+        assert client.get("/healthz").status_code == 200
+    for reply in replies:
+        assert reply.status_code == 503 and "nothing has changed" in reply.text and reply.headers["retry-after"] == "5"
+    assert "day 7<" in client.get("/demo").text
+
+
+def test_only_some_may_wait_at_a_time(home, monkeypatch):
+    """So that visitors of this page never take all the threads that answer requests."""
+    demo = home.demo
+    monkeypatch.setattr("demo.sessions.WAIT_SECONDS", 20)
+    assert MAX_WAITING <= 20
+    done = []
+
+    def wait():
+        with demo._one_at_a_time():
+            done.append(1)
+
+    with demo._one_at_a_time():
+        others = [threading.Thread(target=wait) for _ in range(MAX_WAITING - 1)]
+        for other in others:
+            other.start()
+        while demo._waiting._value:
+            pass
+        with pytest.raises(Busy), demo._one_at_a_time():
+            pass
+    for other in others:
+        other.join(20)
+    assert len(done) == MAX_WAITING - 1
+
+
+def test_the_end_of_a_long_ledger_is_found_without_walking_through_it(home):
+    with home.engine.store.reading() as db:
+        steps = []
+        db.set_trace_callback(steps.append)
+        anchor.epoch_of(db, "winters")
+        db.set_trace_callback(None)
+        plan = " ".join(row[3] for row in db.execute("EXPLAIN QUERY PLAN " + steps[0]))
+        assert plan.count("USING COVERING INDEX ledger_by_kind (household_id=? AND kind=?)") == 3
+        db.execute("DROP INDEX ledger_by_kind")
+    with closing(Store(home.settings.database)) as store, store.reading() as db:  # a file made before there was one
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'ledger_by_kind'").fetchone()

@@ -90,5 +90,5 @@
   <p>Every step goes into a ledger. Each row carries a fingerprint of the row before it, so nothing can be changed later without a trace.</p>
   {{ parts.ledger(rows, "history") }}
 </section>
-<form method="post" action="/demo/restart" class="over"><p>This is your own copy. It is deleted after 30 minutes without use.</p><button class="plain">Start over</button></form>
+<form method="post" action="/demo/restart" class="over"><p>From your first press on, this is your own copy. It is deleted after 30 minutes without use, or after 5 if others need the room.</p><button class="plain">Start over</button></form>
 {% endblock %}

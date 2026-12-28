@@ -64,7 +64,8 @@ def walk_through_the_demo(client):
     assert seen[-1].status_code == 403 and "Daniel gets no papers" in seen[-1].text
     seen += [client.post("/demo/show"), client.get("/demo")]
     press("/demo/act", action="confirm")
-    press("/demo/skip", days=24)
+    press("/demo/skip", days=21)
+    press("/demo/skip", days=3)
     press("/demo/act", action="confirm")
     page = client.get("/demo/binder")
     assert page.status_code == 200
@@ -131,10 +132,14 @@ def test_visitors_do_not_share_anything(released):
         two = new()
         for client in (one, two):
             client.get("/demo")
+            assert not client.cookies  # looking at the page makes no copy
+            client.post("/demo/checkpoint", data={"action": "save", "request_id": "one-press"})
         ids = {c.cookies["icm_demo"] for c in (one, two)}
         assert len(ids) == 2
         form = re.search(r'name="request_id" value="([^"]+)"', one.get("/demo").text).group(1)
         one.post("/demo/skip", data={"days": 21, "request_id": form})
         phase = lambda c: re.search(r'data-phase="(\w+)"', c.get("/demo").text).group(1)
         assert (phase(one), phase(two)) == ("ALERTING", "ACTIVE")
-        assert new().post("/demo/skip", data={"days": 21, "request_id": form}).status_code == 409
+        gone = new()
+        gone.cookies.set("icm_demo", "a-copy-that-was-deleted", path="/demo")
+        assert gone.post("/demo/skip", data={"days": 21, "request_id": form}).status_code == 409

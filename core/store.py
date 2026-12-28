@@ -77,6 +77,7 @@ class Store:
         """
         self.path = str(path)
         self.in_memory = self.path == ":memory:"
+        self._one_process = self.in_memory or disposable
         self._lock = threading.RLock()
         target = Path(path).absolute()
         if self.in_memory:
@@ -101,6 +102,7 @@ class Store:
                 if disposable:
                     # After the tables, so that the version is in the main file from the start.
                     self._db.execute("PRAGMA journal_mode = WAL")
+            self._db.execute(ledger.INDEX)
         except BaseException:
             self._db.close()
             raise
@@ -128,8 +130,11 @@ class Store:
 
         This is a lock on a second SQLite file. The operating system drops it when the
         process dies, so a crash never leaves a stale lock behind.
+
+        Only the web server delivers in the try-it page's file, so a lock in memory is enough
+        there. A visitor's skip can deliver a hundred times.
         """
-        if self.in_memory:
+        if self._one_process:
             with self._lock:
                 yield
             return

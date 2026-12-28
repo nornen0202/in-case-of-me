@@ -55,8 +55,10 @@ class Finding(Enum):
 
 def epoch_of(db: sqlite3.Connection, household_id: str) -> int:
     """0 if this ledger was never anchored."""
+    # Asked in this form, SQLite looks each kind up in `ledger_by_kind` and does not walk the ledger.
+    last = "ifnull((SELECT max(seq) FROM ledger WHERE household_id = ?1 AND kind = ?{}), 0)"
     row = db.execute(
-        "SELECT data FROM ledger WHERE household_id = ? AND kind IN (?, ?, ?) ORDER BY seq DESC LIMIT 1",
+        f"SELECT data FROM ledger WHERE household_id = ?1 AND seq = max({', '.join(map(last.format, (2, 3, 4)))})",
         (household_id, STARTED, HELD, REALIGNED),
     ).fetchone()
     return json.loads(row[0])["epoch"] if row else 0

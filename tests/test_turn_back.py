@@ -14,7 +14,7 @@ from core.clock import SimulatedClock, SystemClock
 from core.machine import ContactConfirm, ContactDeny, OwnerCheckIn, Phase
 from core.store import Store
 from demo.outside import DISK
-from demo.sessions import KEEP_FOR, DemoSessions
+from demo.sessions import KEEP_FOR, MAX_SKIP, DemoSessions
 from demo.story import HOUR, tell
 
 
@@ -29,7 +29,11 @@ class Visit:
         return f"press-{self.n}-{self.id[:6]}"
 
     def skip(self, **time):
-        self.demo.skip(self.id, timedelta(**time), self._press())
+        left = timedelta(**time)
+        while left:  # the longest button is three weeks
+            step = min(left, MAX_SKIP)
+            self.demo.skip(self.id, step, self._press())
+            left -= step
         return self
 
     def send(self, event):
@@ -110,7 +114,8 @@ def test_without_the_copy_outside_the_same_presses_would_open_it(demo, monkeypat
     monkeypatch.setattr(demo, "_fits", lambda session_id: True)
     session = demo.create()
     state = lambda: demo._open(session)[0].load(session)[1]
-    demo.skip(session, timedelta(days=24), "press-1")
+    demo.skip(session, timedelta(days=21), "press-0")
+    demo.skip(session, timedelta(days=3), "press-1")
     demo.save_checkpoint(session, "press-2")
     demo.skip(session, timedelta(hours=1), "press-3")
     demo.send(session, OwnerCheckIn(), "press-4")
@@ -255,6 +260,9 @@ def client(tmp_path):
 
 
 def press(client, path, **data):
+    if data.get("days", 0) > MAX_SKIP.days:
+        press(client, path, days=MAX_SKIP.days)
+        data["days"] -= MAX_SKIP.days
     page = client.get("/demo").text
     find = lambda name: re.search(rf'name="{name}" value="([^"]*)"', page).group(1)
     reply = client.post(path, data={"request_id": find("request_id"), "episode": find("episode")} | data)
@@ -299,14 +307,12 @@ def test_the_page_says_what_its_copy_outside_is(client):
     assert "a second table that a restore does not touch. The real household keeps it in Pinecone." in page
 
 
-@pytest.mark.parametrize("data", [{}, {"days": 0}, {"hours": 24}, {"days": 60, "hours": 1}, {"days": -1, "hours": 1}])
+@pytest.mark.parametrize("data", [{}, {"days": 0}, {"hours": 24}, {"days": 21, "hours": 1}, {"days": -1, "hours": 1}])
 def test_a_skip_has_limits(client, data):
-    client.get("/demo")
     assert client.post("/demo/skip", data=data | {"request_id": "12345678"}).status_code == 422
 
 
-def test_checkpoints_need_a_session_and_a_known_action(client):
+def test_checkpoints_need_a_known_action(client):
     form = {"action": "save", "request_id": "12345678"}
-    assert client.post("/demo/checkpoint", data=form).status_code == 409
-    client.get("/demo")
+    assert client.post("/demo/checkpoint", data=form).status_code == 303
     assert client.post("/demo/checkpoint", data=form | {"action": "delete"}).status_code == 422

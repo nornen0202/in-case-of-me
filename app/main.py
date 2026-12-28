@@ -40,7 +40,7 @@ from core.engine import ANCHOR_NOT_REACHED, Engine, TokenInfo
 from core.machine import ContactConfirm, ContactDeny, Ignored, OwnerCheckIn, Phase
 from core.outbox import Dispatcher, Inbox, Sink
 from core.store import Store
-from demo.sessions import KEEP_FOR, MAX_SKIP, PROFILE, DemoSessions
+from demo.sessions import MAX_SESSIONS, MAX_SKIP, PROFILE, Busy, DemoSessions, NoRoom, StoryEnds
 from demo.story import tell
 from gateway.anchors import PineconeAnchors
 
@@ -49,6 +49,7 @@ DEMO_BINDER = HERE.parent / "demo" / "binder"
 DEMO_ANSWERS = HERE.parent / "demo" / "answers.json"
 COMMIT = HERE.parent / "COMMIT"  # written by ops/deploy.py
 DEMO_COOKIE = "icm_demo"
+COOKIE_SECONDS = 24 * 60 * 60  # longer than the copy lives, so that the page can say that it is gone
 MOST_ROWS = 100  # of a ledger on one page
 LATEST_ROWS = 6  # the others are folded
 
@@ -105,7 +106,7 @@ def create_app(
                 store.close()
 
     app = FastAPI(title="In Case of Me", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.follower = follower
+    app.state.follower, app.state.demo = follower, demo
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     pages = Jinja2Templates(directory=HERE / "templates")
     pages.env.filters["moment"] = lambda t: f"{t:%a, %b} {t.day}, {t.year}, {t:%H:%M}"
@@ -140,6 +141,17 @@ def create_app(
         return pages.TemplateResponse(
             request, "refused.html", {"status": error.status_code}, status_code=error.status_code, headers=error.headers
         )
+
+    def in_the_way(why: str, status: int, **headers: str):
+        def reply(request: Request, _error: Exception):
+            context = {"status": status, "why": why, "most": MAX_SESSIONS}
+            return pages.TemplateResponse(request, "refused.html", context, status_code=status, headers=headers)
+
+        return reply
+
+    app.add_exception_handler(NoRoom, in_the_way("full", 503, **{"Retry-After": "300"}))
+    app.add_exception_handler(Busy, in_the_way("busy", 503, **{"Retry-After": "5"}))
+    app.add_exception_handler(StoryEnds, in_the_way("ends", 409))
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:
@@ -280,15 +292,19 @@ def create_app(
     def session_of(request: Request) -> str:
         session_id = request.cookies.get(DEMO_COOKIE)
         if not demo.exists(session_id):
-            raise HTTPException(409, "This demo session has ended. Open /demo to start a new one.")
+            raise HTTPException(409)
         return session_id
+
+    def own_copy(request: Request) -> str:
+        """A visitor gets a copy with the first press, and not for looking at the page."""
+        return session_of(request) if DEMO_COOKIE in request.cookies else demo.create()
 
     def back_to_demo() -> RedirectResponse:
         return RedirectResponse("/demo", 303)
 
     def with_cookie(response, session_id: str):
         response.set_cookie(
-            DEMO_COOKIE, session_id, max_age=int(KEEP_FOR.total_seconds()), httponly=True, samesite="lax",
+            DEMO_COOKIE, session_id, max_age=COOKIE_SECONDS, httponly=True, samesite="lax",
             path="/demo", secure=settings.base_url.startswith("https://"),
         )
         return response
@@ -299,12 +315,14 @@ def create_app(
     @app.get("/demo", response_class=HTMLResponse)
     def demo_page(request: Request):
         session_id = request.cookies.get(DEMO_COOKIE)
-        if not demo.exists(session_id):
-            session_id = demo.create()
-        view = demo.view(session_id)
+        started = demo.exists(session_id)
+        view = demo.view(session_id) if started else demo.first_view()
         rows = list(zip(public_rows(view.ledger), map(ignored, view.ledger)))[::-1][:MOST_ROWS]
         response = pages.TemplateResponse(request, "demo.html", {"view": view, "rows": rows, "story": tell(view)})
-        return with_cookie(response, session_id)
+        if started:
+            return with_cookie(response, session_id)
+        response.delete_cookie(DEMO_COOKIE, path="/demo")
+        return response
 
     @app.post("/demo/skip")
     def demo_skip(
@@ -314,8 +332,9 @@ def create_app(
         delta = timedelta(days=days, hours=hours)
         if not timedelta(0) < delta <= MAX_SKIP:
             raise HTTPException(422)
-        demo.skip(session_of(request), delta, request_id)
-        return back_to_demo()
+        session_id = own_copy(request)
+        demo.skip(session_id, delta, request_id)
+        return with_cookie(back_to_demo(), session_id)
 
     @app.post("/demo/checkpoint")
     def demo_checkpoint(request: Request, action: Annotated[str, Form()], request_id: RequestId):
@@ -323,8 +342,9 @@ def create_app(
         actions = {"save": demo.save_checkpoint, "restore": demo.restore}
         if action not in actions:
             raise HTTPException(422)
-        actions[action](session_of(request), request_id)
-        return back_to_demo()
+        session_id = own_copy(request)
+        actions[action](session_id, request_id)
+        return with_cookie(back_to_demo(), session_id)
 
     @app.post("/demo/show")
     def demo_show():
@@ -339,8 +359,9 @@ def create_app(
         events = {"check_in": OwnerCheckIn(), "confirm": ContactConfirm(episode), "deny": ContactDeny(episode)}
         if action not in events:
             raise HTTPException(422)
-        demo.send(session_of(request), events[action], request_id)
-        return back_to_demo()
+        session_id = own_copy(request)
+        demo.send(session_id, events[action], request_id)
+        return with_cookie(back_to_demo(), session_id)
 
     @app.post("/demo/restart")
     def demo_restart():
@@ -350,6 +371,8 @@ def create_app(
 
     @app.get("/demo/binder", response_class=HTMLResponse)
     def demo_binder(request: Request, document: str | None = None, question: str | None = None):
+        if DEMO_COOKIE not in request.cookies:
+            raise HTTPException(403)  # no copy yet, and in a new one the binder is closed
         session_id = session_of(request)
         if not demo.may_read(session_id):
             checkpoint = demo.view(session_id).checkpoint

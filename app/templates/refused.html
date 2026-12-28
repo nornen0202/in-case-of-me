@@ -3,9 +3,22 @@
 {% block page %}letterhead{% endblock %}
 {% block main %}
 <section class="sheet">
-{% if status == 409 %}
-<h1>This copy of the story has ended</h1>
-<p class="lead">It is deleted after 30 minutes without use.</p>
+{% if why == "full" %}
+<h1>Every copy of the story is taken</h1>
+<p class="lead">Each visitor gets one, and all {{ most }} have been used in the last 5 minutes. Please try again in a few minutes.</p>
+<p><a class="button" href="/demo">Back to the first page of the story</a></p>
+{% elif why == "busy" %}
+<h1>Too many visitors at once</h1>
+<p class="lead">Your turn did not come within a few seconds, so nothing has changed. Please go back and press again.</p>
+<p><a class="button" href="/demo">Back to the story</a></p>
+{% elif why == "ends" %}
+<h1>The story ends after two years</h1>
+<p class="lead">Your clock cannot go further, and nothing has changed. You can go back, or start over from the first day.</p>
+<form method="post" action="/demo/restart"><button>Start over</button></form>
+<p><a href="/demo">Back to the story</a></p>
+{% elif status == 409 %}
+<h1>This copy of the story is gone</h1>
+<p class="lead">A copy is deleted after 30 minutes without use. When too many visitors come at once, one that has not been used for 5 minutes makes room for the next.</p>
 <p><a class="button" href="/demo">Start a new one</a></p>
 {% elif status == 403 and stopped %}
 <h1>Daniel gets no papers</h1>

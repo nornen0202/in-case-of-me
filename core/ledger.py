@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS ledger (
 );
 """
 
+# Finds the last row of a kind. Only for speed, so files made before it get it when they are opened.
+INDEX = "CREATE INDEX IF NOT EXISTS ledger_by_kind ON ledger (household_id, kind, seq);"
+
 # Guards against accidents in our own code. Anyone with the file can drop a trigger;
 # that is what the hash chain is for.
 APPEND_ONLY_TRIGGERS = """
