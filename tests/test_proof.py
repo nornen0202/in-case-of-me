@@ -22,7 +22,7 @@ from core.machine import Config, ContactConfirm, Phase
 from core.outbox import Dispatcher, Inbox
 from core.replay import Replay
 from core.store import Store
-from gateway.client import HttpGateway
+from gateway.client import GatewayError, HttpGateway
 
 ROOT = Path(__file__).parent.parent
 RESULTS = ROOT / "eval" / "results"
@@ -135,10 +135,36 @@ def test_wake_ups_and_daily_rechecks_are_listed(opened):
     assert re.search(r'<tr><td><time datetime="[^"]+">January 20, 09:00</time></td><td>1</td><td>No copy outside this computer</td></tr>', page)
 
 
+def test_lines_that_cannot_be_read_are_left_out(opened):
+    _, client, folder = opened
+    good = '{"date": "2026-12-26", "answers": {"water": {"result": "same quote"}}}'
+    odd = ["", "[]", "{}", '{"date": 5, "answers": {}}', '{"date": "x", "answers": {}}', '{"date": "2026-12-27", "answers": {"water": 1}}',
+           '{"date": "2026-12-27", "answers": []}', "\x00\xff", good[:40]]
+    (folder / "rechecks.jsonl").write_bytes("\n".join([good, *odd]).encode("latin-1"))
+    for path in ("/proof", "/"):
+        assert client.get(path).status_code == 200
+    page = client.get("/proof").text
+    assert re.search(r'December 26</time></td><td>1 the same as recorded</td>', page) and "December 27</time></td><td>" not in page
+
+
 def test_the_page_calls_no_connector(opened, monkeypatch):
+    """With both connections set up, as on the Sprite, so that a call could go out."""
+    engine, _, folder = opened
     calls = []
-    monkeypatch.setattr(HttpGateway, "request", lambda self, *a, **_: calls.append(a))
-    assert opened[1].get("/proof").status_code == 200 and calls == []
+
+    def count(self, method, provider, path, **_):
+        calls.append((method, provider, path))
+        raise GatewayError(provider, "HTTP 403", 403)
+
+    monkeypatch.setenv("ICM_GATEWAY_URL_TEMPLATE", "http://gateway.example/{provider}/{connection_id}/{path}")
+    monkeypatch.setenv("ICM_CONNECTION_PINECONE", "example-a")
+    monkeypatch.setenv("ICM_CONNECTION_OPENROUTER", "example-b")
+    monkeypatch.setattr(HttpGateway, "request", count)
+    with TestClient(create_app(Settings(data_dir=folder), clock=engine.clock)) as client:
+        assert client.get("/proof").status_code == 200 and calls == []
+        # The same app does call Pinecone when the family opens its link, so the count above means something.
+        assert client.get(f"/f/{engine.active_token('secret-house', 'secret-person', 'family')}").status_code == 503
+    assert calls and {provider for _, provider, _ in calls} == {"pinecone"}
 
 
 def test_a_link_to_the_code_appears_only_when_an_address_is_set(opened, monkeypatch):

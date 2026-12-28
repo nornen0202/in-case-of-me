@@ -21,7 +21,7 @@ INDEX = "icm-vault"
 NAMESPACE = "ledger-anchor"
 DIMENSION = 1024
 API_VERSION = {"X-Pinecone-Api-Version": "2025-10"}
-# One call. The database's write lock is held meanwhile, and SQLite lets others wait 30 seconds.
+# One call, however slowly its reply comes in. The database's write lock is held meanwhile, and SQLite lets others wait 30 seconds.
 CALL_SECONDS = 1.5
 PATIENCE_SECONDS = 6.0
 # After a long sleep the gateway answered 502 for Pinecone for about 15 seconds (V9).
@@ -44,7 +44,7 @@ class PineconeAnchors:
         settings = GatewaySettings.from_env()
         if not (settings.url_template and settings.connections.get("pinecone")):
             return None
-        return cls(HttpGateway(settings, timeout=CALL_SECONDS))
+        return cls(HttpGateway(settings, timeout=CALL_SECONDS, whole_call=CALL_SECONDS))
 
     @contextmanager
     def within(self, seconds: float) -> Iterator[None]:

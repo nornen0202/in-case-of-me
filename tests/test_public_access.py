@@ -143,3 +143,52 @@ def test_visitors_do_not_share_anything(released):
         gone = new()
         gone.cookies.set("icm_demo", "a-copy-that-was-deleted", path="/demo")
         assert gone.post("/demo/skip", data={"days": 21, "request_id": form}).status_code == 409
+
+
+def test_a_request_far_larger_than_any_form_is_refused_before_it_is_read(released):
+    _, app = released
+    sent = []
+
+    def pieces(most):
+        for _ in range(most):
+            sent.append(1)
+            yield b"x" * 8192
+
+    with TestClient(app, base_url="https://example.invalid", follow_redirects=False) as client:
+        form = {"action": "check_in", "request_id": "12345678"}
+        assert client.post("/demo/act", data=form, files={"file": b"x" * 70_000}).status_code == 413
+        assert client.post("/o/guess", content=b"x" * 65_537).status_code == 413
+        kind = {"Content-Type": "application/x-www-form-urlencoded"}
+        assert client.post("/demo/act", content=pieces(20), headers=kind).status_code == 413
+        assert "content-security-policy" in client.post("/demo/act", content=b"x" * 65_537).headers
+        assert client.post("/demo/act", data=form | {"episode": "x" * 60_000}).status_code == 303
+
+
+def test_a_body_that_is_too_long_is_never_received():
+    import asyncio
+
+    from app.limits import MOST_BYTES, BodyLimit
+
+    async def ask(headers, pieces):
+        received, answer = [], []
+
+        async def receive():
+            received.append(1)
+            return {"type": "http.request", "body": b"x" * 8192, "more_body": len(received) < pieces}
+
+        async def send(message):
+            answer.append(message)
+
+        async def app(scope, receive, send):
+            while (await receive())["more_body"]:
+                pass
+
+        try:
+            await BodyLimit(app)({"type": "http", "headers": headers}, receive, send)
+        except Exception as error:
+            return len(received), error.status_code
+        return len(received), answer[0]["status"] if answer else 200
+
+    assert asyncio.run(ask([(b"content-length", b"50000000")], 6000)) == (0, 413)
+    assert asyncio.run(ask([], 6000)) == (MOST_BYTES // 8192 + 1, 413)
+    assert asyncio.run(ask([], 8)) == (8, 200)

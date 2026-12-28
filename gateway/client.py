@@ -7,6 +7,9 @@ one. The address and the ids of the connections are settings, named in `.env.exa
 from __future__ import annotations
 
 import os
+import queue
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -82,9 +85,14 @@ class HttpGateway:
         settings: GatewaySettings,
         *,
         timeout: float = 30.0,
+        whole_call: float | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
+        """`timeout` is for each step on the network, such as one read. `whole_call` is for all of
+        them together: a reply that trickles in can take far longer than `timeout`.
+        """
         self.settings = settings
+        self._whole_call = whole_call
         # Box answers downloads with a redirect to a signed address, so follow redirects.
         self._http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=True)
 
@@ -94,15 +102,41 @@ class HttpGateway:
         if carried:
             raise ValueError(f"credentials belong in the connector, not in the request: {sorted(carried)}")
         url = self.settings.url(provider, path)
+        options = dict(params=params, json=json, content=content, headers=headers)
         try:
-            response = self._http.request(
-                method, url, params=params, json=json, content=content, headers=headers
-            )
+            if self._whole_call is None:
+                response = self._http.request(method, url, **options)
+            else:
+                response = self._in_time(method, url, options)
         except httpx.HTTPError as error:
             raise GatewayError(provider, type(error).__name__) from None
         if response.is_error:
             raise GatewayError(provider, f"HTTP {response.status_code}", response.status_code, response)
         return response
+
+    def _in_time(self, method: str, url: str, options: dict[str, Any]) -> httpx.Response:
+        """In a thread, because nothing else ends a call that is still receiving something."""
+        ends, done = time.monotonic() + self._whole_call, queue.SimpleQueue()
+
+        def not_too_late(event: str, _info: Any) -> None:
+            # Nobody waits any more, so what was not sent yet must not go out later.
+            if event.endswith("send_request_headers.started") and time.monotonic() > ends:
+                raise httpx.WriteTimeout("too late to send")
+
+        def call() -> None:
+            try:
+                done.put(self._http.request(method, url, extensions={"trace": not_too_late}, **options))
+            except BaseException as error:
+                done.put(error)
+
+        threading.Thread(target=call, daemon=True).start()
+        try:
+            reply = done.get(timeout=self._whole_call)
+        except queue.Empty:
+            raise httpx.ReadTimeout("the whole call took too long") from None
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
 
 
 @dataclass

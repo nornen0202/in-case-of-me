@@ -67,15 +67,23 @@ class RecordFile:
             return []
 
     def rechecks(self) -> list[tuple[str, dict[str, dict]]]:
-        """Newest day first. What was asked twice on a day counts as it came out the second time."""
+        """Newest day first. What was asked twice on a day counts as it came out the second time.
+
+        A line that cannot be read, such as one that was cut off while it was written, is left out.
+        """
         try:
-            lines = (self.path.parent / RECHECKS).read_text(encoding="utf-8").splitlines()
+            lines = (self.path.parent / RECHECKS).read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             return []
         days: dict[str, dict[str, dict]] = {}
         for line in lines[-2 * KEEP_DAYS :]:
-            done = json.loads(line)
-            days[done["date"]] = days.get(done["date"], {}) | done["answers"]
+            try:
+                done = json.loads(line)
+                date, answers = done["date"], done["answers"]
+                datetime.fromisoformat(date)
+                days[date] = days.get(date, {}) | {id: a for id, a in answers.items() if isinstance(a["result"], str)}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
         return sorted(days.items(), reverse=True)[:KEEP_DAYS]
 
     @property

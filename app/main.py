@@ -24,6 +24,7 @@ from starlette.exceptions import HTTPException as AnyHTTPException
 from app.follower import Follower
 from app.gate import may_read
 from app.inbox import letters
+from app.limits import BodyLimit
 from app.paper import draw
 from app.proof import MEASURED, public_rows
 from app.record import ANCHOR_TEXT, RecordFile
@@ -119,6 +120,8 @@ def create_app(
         phase_text=PHASE_TEXT, new_request_id=lambda: token_urlsafe(12), latest_rows=LATEST_ROWS,
         base_url=settings.base_url, made_up=settings.made_up,
     )
+
+    app.add_middleware(BodyLimit)
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
