@@ -271,3 +271,58 @@ The stretch ends when the lead says so, more than 24 hours after the start. The 
 | 2026-12-27 00:05 UTC, the time of the estimate | $0.034 | $0.07 |
 
 So the check in value 2 would fail today. Why the two differ is not known. `flyctl` marks the usage as partial, and it reports reserved memory, while the price is for memory actually used. That would make the first column too high, not too low.
+
+### 2026-12-28, M4b: the end and the result
+
+The lead ended the stretch on 2026-12-28. The usage was read first, with the same two commands as at the start, before `/proof` was opened once at 03:47:26 UTC. The raw readings and the calculation are in `eval/results/m4b-20261228.json`.
+
+- From 2026-12-27 02:12:48 UTC to 2026-12-28 03:47:06 UTC: 25.572 hours. Between the two `last_recorded_at` (02:11:59 and 03:44:39 UTC): 25.544 hours. The values per hour are divided by the second.
+- `spend-limit` was read between 03:46:11 and 03:46:46 UTC, `usage` between 03:46:46 and 03:47:16 UTC. `flyctl` marks the usage as partial.
+
+**1. The usage in the stretch**
+
+| Quantity | Start | End | Difference | Per hour |
+|---|---|---|---|---|
+| `cpu_time_sec` | 585.967 | 675.780 | 89.812 | 3.52 |
+| `reserved_memory_byte_sec` | 5,942,842,269,696 | 6,399,550,529,536 | 456,708,259,840 | 17,879,005,319 |
+| `hot_storage_byte_sec` | 1,152,456,677,013 | 1,295,581,108,784 | 143,124,431,771 | 5,602,969,558 |
+| `storage_byte_sec` | 4,583,570,970,480 | 21,714,776,743,800 | 17,131,205,773,320 | 670,644,580,073 |
+| `storage_request_attempts` | 8,469 | 14,661 | 6,192 | 242.40 |
+| `storage_read_requests` | 960 | 1,848 | 888 | 34.76 |
+| `storage_write_requests` | 7,389 | 12,583 | 5,194 | 203.33 |
+| `storage_delete_requests` | 100 | 209 | 109 | 4.27 |
+| `network_ingress_bytes` | 17,002,802 | 17,152,774 | 149,972 | 5,871 |
+| `network_egress_bytes` | 4,870,224 | 5,059,651 | 189,427 | 7,416 |
+| `storage_ingress_bytes` | 364,860,848 | 3,235,888,590 | 2,871,027,742 | 112,393,676 |
+| `storage_egress_bytes` | 117,461,464 | 172,462,881 | 55,001,417 | 2,153,170 |
+
+**2. That usage at the published prices** (<https://fly.io/pricing/>, read on 2026-12-27 at 02:33 UTC)
+
+| | In the stretch | The whole month at the end |
+|---|---|---|
+| CPU | $0.00096 | $0.00723 |
+| Memory | $0.00258 | $0.03622 |
+| Hot storage | $0.00003 | $0.00023 |
+| Cold storage | $0.00012 | $0.00015 |
+| Together | $0.00369 | $0.04382 |
+
+- Per hour $0.000144, for 30 days $0.104.
+- Storage requests and storage traffic have no published price and are not in these amounts.
+- **The check failed.** The whole month comes to $0.044 at the published prices, and Fly.io shows $0.11. The first is 60% below the second, and the limit is 30%. So value 2, with its 30 days, is not used as a result.
+
+**3. The amount that Fly.io shows**
+
+| | Cents | Time of the estimate |
+|---|---|---|
+| Start | 7 | 2026-12-27 00:05:43 UTC |
+| End | 11 | 2026-12-28 03:45:10 UTC |
+
+The difference is 4 cents. It is an upper limit, with one deployment and the visits before the start mixed in.
+
+**From the agent's own record,** read on `/proof`: 25 scheduled wake-ups in the stretch, one every hour from 2026-12-27 03:00 to 2026-12-28 03:00 UTC, all with the copy outside fitting and no new row. One daily recheck, on December 28: 6 the same as recorded.
+
+**The same usage by the hour,** read from outside after the final reading. Before 02:57 UTC on 2026-12-27 there was no CPU time and no network traffic, and the hours after that add up to the whole difference.
+
+- Sent in an hour: 881 to 4,826 bytes, except in two. In the hour of the daily recheck (2026-12-28 01:00 UTC, 6 model calls) it was 34,051, and in the hour from 03:00 UTC on 2026-12-27 it was 85,478.
+- In that hour the scheduled run at 03:00 sent 4,661 bytes. In the minute from 03:07 there was activity that is not a scheduled run: 3.05 CPU seconds, 1,483 bytes received and 80,817 sent. Who it was is not known. The record of our own visits has none in the stretch.
+- As decided before, the result is reported as "with visitors".

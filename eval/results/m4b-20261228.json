@@ -1,0 +1,435 @@
+{
+  "measurement": "M4b quiet operation",
+  "rules": "docs/PROTOCOL.md at 7ff44ae",
+  "version_running": "ad6e4c5",
+  "commands": [
+    "fly sprites spend-limit icm-main --json",
+    "fly sprites usage icm-main --start 2026-12-01T00:00:00Z --json"
+  ],
+  "first_reading": {
+    "spend": {
+      "month_spend_cents": 7,
+      "spend_estimated_at": "2026-12-27T00:05:43.460906Z"
+    },
+    "usage_since_december_1": {
+      "start": "2026-12-01T00:00:00.000Z",
+      "end": "2026-12-27T02:12:48.916Z",
+      "last_recorded_at": "2026-12-27T02:11:59.201Z",
+      "cpu_time_sec": 585.9671910000002,
+      "reserved_memory_byte_sec": 5942842269696.0,
+      "hot_storage_byte_sec": 1152456677013.0,
+      "storage_byte_sec": 4583570970480.0,
+      "suspend_storage_byte_sec": null,
+      "storage_request_attempts": 8469.0,
+      "storage_read_requests": 960.0,
+      "storage_write_requests": 7389.0,
+      "storage_delete_requests": 100.0,
+      "network_ingress_bytes": 17002802.0,
+      "network_egress_bytes": 4870224.0,
+      "storage_ingress_bytes": 364860848.0,
+      "storage_egress_bytes": 117461464.0
+    }
+  },
+  "final_reading": {
+    "spend_read_between": [
+      "2026-12-28T03:46:11Z",
+      "2026-12-28T03:46:46Z"
+    ],
+    "usage_read_between": [
+      "2026-12-28T03:46:46Z",
+      "2026-12-28T03:47:16Z"
+    ],
+    "spend": {
+      "month_spend_cents": 11,
+      "spend_estimated_at": "2026-12-28T03:45:10.923280Z"
+    },
+    "usage_since_december_1": {
+      "start": "2026-12-01T00:00:00.000Z",
+      "end": "2026-12-28T03:47:06.453Z",
+      "last_recorded_at": "2026-12-28T03:44:39.000Z",
+      "cpu_time_sec": 675.7795430000002,
+      "reserved_memory_byte_sec": 6399550529536.0,
+      "hot_storage_byte_sec": 1295581108784.0,
+      "storage_byte_sec": 21714776743800.0,
+      "suspend_storage_byte_sec": null,
+      "storage_request_attempts": 14661.0,
+      "storage_read_requests": 1848.0,
+      "storage_write_requests": 12583.0,
+      "storage_delete_requests": 209.0,
+      "network_ingress_bytes": 17152774.0,
+      "network_egress_bytes": 5059651.0,
+      "storage_ingress_bytes": 3235888590.0,
+      "storage_egress_bytes": 172462881.0
+    },
+    "partial": true
+  },
+  "hours": {
+    "between_the_readings": 25.572,
+    "between_last_recorded_at": 25.544,
+    "divided_by": "between_last_recorded_at"
+  },
+  "1_usage_in_the_stretch": {
+    "cpu_time_sec": {
+      "difference": 89.81235200000003,
+      "per_hour": 3.5159327305619725
+    },
+    "reserved_memory_byte_sec": {
+      "difference": 456708259840.0,
+      "per_hour": 17879005318.661037
+    },
+    "hot_storage_byte_sec": {
+      "difference": 143124431771.0,
+      "per_hour": 5602969558.20445
+    },
+    "storage_byte_sec": {
+      "difference": 17131205773320.0,
+      "per_hour": 670644580072.9948
+    },
+    "storage_request_attempts": {
+      "difference": 6192.0,
+      "per_hour": 242.40157375724584
+    },
+    "storage_read_requests": {
+      "difference": 888.0,
+      "per_hour": 34.763016391543005
+    },
+    "storage_write_requests": {
+      "difference": 5194.0,
+      "per_hour": 203.3323278577414
+    },
+    "storage_delete_requests": {
+      "difference": 109.0,
+      "per_hour": 4.267081966979941
+    },
+    "network_ingress_bytes": {
+      "difference": 149972.0,
+      "per_hour": 5871.035016072621
+    },
+    "network_egress_bytes": {
+      "difference": 189427.0,
+      "per_hour": 7415.601245496416
+    },
+    "storage_ingress_bytes": {
+      "difference": 2871027742.0,
+      "per_hour": 112393676.18887466
+    },
+    "storage_egress_bytes": {
+      "difference": 55001417.0,
+      "per_hour": 2153170.226046275
+    }
+  },
+  "2_at_published_prices": {
+    "price_list": "https://fly.io/pricing/, read 2026-12-27T02:33Z",
+    "dollars": {
+      "cpu_time_sec": 0.0009604932088888892,
+      "reserved_memory_byte_sec": 0.0025845477316114637,
+      "hot_storage_byte_sec": 2.528902632173798e-05,
+      "storage_byte_sec": 0.0001196600900030695,
+      "total": 0.0036899900568251602
+    },
+    "dollars_per_hour": 0.00014445403697077,
+    "dollars_for_30_days": 0.1040069066189544,
+    "no_published_price": [
+      "storage requests",
+      "storage traffic"
+    ],
+    "not_billed": [
+      "network traffic"
+    ],
+    "check": {
+      "month_at_published_prices": 0.04382323885781646,
+      "month_shown": 0.11,
+      "below_the_shown_amount": 0.6016069194743958,
+      "limit": 0.3,
+      "passed": false
+    },
+    "used_as_a_result": false
+  },
+  "3_shown_by_fly": {
+    "cents": [
+      7,
+      11
+    ],
+    "difference_cents": 4,
+    "meaning": "upper limit, with one deployment and the visits before the start mixed in"
+  },
+  "from_the_agents_record": {
+    "scheduled_wake_ups": 25,
+    "first": "2026-12-27T03:00:18.524197+00:00",
+    "last": "2026-12-28T03:00:02.343593+00:00",
+    "anchor": "fits at all of them",
+    "new_ledger_rows": 0,
+    "daily_rechecks": 1,
+    "recheck_line": "December 28: 6 the same as recorded",
+    "times": [
+      "2026-12-27T03:00:18.524197+00:00",
+      "2026-12-27T04:00:03.609239+00:00",
+      "2026-12-27T05:00:18.365032+00:00",
+      "2026-12-27T06:00:18.015523+00:00",
+      "2026-12-27T07:00:02.528326+00:00",
+      "2026-12-27T08:00:17.692920+00:00",
+      "2026-12-27T09:00:17.486276+00:00",
+      "2026-12-27T10:00:02.648513+00:00",
+      "2026-12-27T11:00:03.285801+00:00",
+      "2026-12-27T12:00:02.424347+00:00",
+      "2026-12-27T13:00:18.783484+00:00",
+      "2026-12-27T14:00:17.587267+00:00",
+      "2026-12-27T15:00:02.873436+00:00",
+      "2026-12-27T16:00:19.090370+00:00",
+      "2026-12-27T17:00:18.401104+00:00",
+      "2026-12-27T18:00:02.600970+00:00",
+      "2026-12-27T19:00:17.558307+00:00",
+      "2026-12-27T20:00:17.959562+00:00",
+      "2026-12-27T21:00:03.727677+00:00",
+      "2026-12-27T22:00:17.968255+00:00",
+      "2026-12-27T23:00:02.293710+00:00",
+      "2026-12-28T00:00:17.746433+00:00",
+      "2026-12-28T01:00:02.296633+00:00",
+      "2026-12-28T02:00:22.872498+00:00",
+      "2026-12-28T03:00:02.343593+00:00"
+    ],
+    "recheck_of_december_28": {
+      "at": "2026-12-28T01:00:02Z",
+      "questions": 6,
+      "same_quote": 5,
+      "refused_again": 1,
+      "model_calls": 6,
+      "model": "nvidia/nemotron-3.5-super-vl:free"
+    }
+  },
+  "by_time": {
+    "read_after": "the final reading and /proof, from outside the Sprite",
+    "each_hour_from_03:00_on_december_27": [
+      {
+        "start": "2026-12-27T03:00:00.000Z",
+        "end": "2026-12-27T04:00:00.000Z",
+        "cpu_time_sec": 7.118733999999998,
+        "reserved_memory_byte_sec": 57381515264.0,
+        "network_ingress_bytes": 9744.0,
+        "network_egress_bytes": 85478.0
+      },
+      {
+        "start": "2026-12-27T04:00:00.000Z",
+        "end": "2026-12-27T05:00:00.000Z",
+        "cpu_time_sec": 2.6470070000000003,
+        "reserved_memory_byte_sec": 6492508160.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T05:00:00.000Z",
+        "end": "2026-12-27T06:00:00.000Z",
+        "cpu_time_sec": 3.892315,
+        "reserved_memory_byte_sec": 19631677440.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      },
+      {
+        "start": "2026-12-27T06:00:00.000Z",
+        "end": "2026-12-27T07:00:00.000Z",
+        "cpu_time_sec": 3.933963,
+        "reserved_memory_byte_sec": 21076647936.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T07:00:00.000Z",
+        "end": "2026-12-27T08:00:00.000Z",
+        "cpu_time_sec": 2.20761,
+        "reserved_memory_byte_sec": 5273464832.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T08:00:00.000Z",
+        "end": "2026-12-27T09:00:00.000Z",
+        "cpu_time_sec": 3.870737,
+        "reserved_memory_byte_sec": 25807179776.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T09:00:00.000Z",
+        "end": "2026-12-27T10:00:00.000Z",
+        "cpu_time_sec": 3.7914400000000006,
+        "reserved_memory_byte_sec": 20649033728.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      },
+      {
+        "start": "2026-12-27T10:00:00.000Z",
+        "end": "2026-12-27T11:00:00.000Z",
+        "cpu_time_sec": 2.844227,
+        "reserved_memory_byte_sec": 4714442752.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T11:00:00.000Z",
+        "end": "2026-12-27T12:00:00.000Z",
+        "cpu_time_sec": 2.7279880000000003,
+        "reserved_memory_byte_sec": 6739226624.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T12:00:00.000Z",
+        "end": "2026-12-27T13:00:00.000Z",
+        "cpu_time_sec": 2.35487,
+        "reserved_memory_byte_sec": 5324500992.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T13:00:00.000Z",
+        "end": "2026-12-27T14:00:00.000Z",
+        "cpu_time_sec": 4.06867,
+        "reserved_memory_byte_sec": 25722474496.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4826.0
+      },
+      {
+        "start": "2026-12-27T14:00:00.000Z",
+        "end": "2026-12-27T15:00:00.000Z",
+        "cpu_time_sec": 3.7679869999999998,
+        "reserved_memory_byte_sec": 24974106624.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      },
+      {
+        "start": "2026-12-27T15:00:00.000Z",
+        "end": "2026-12-27T16:00:00.000Z",
+        "cpu_time_sec": 2.652722,
+        "reserved_memory_byte_sec": 5546151936.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T16:00:00.000Z",
+        "end": "2026-12-27T17:00:00.000Z",
+        "cpu_time_sec": 4.399871,
+        "reserved_memory_byte_sec": 16219152384.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T17:00:00.000Z",
+        "end": "2026-12-27T18:00:00.000Z",
+        "cpu_time_sec": 4.557953,
+        "reserved_memory_byte_sec": 25118752768.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T18:00:00.000Z",
+        "end": "2026-12-27T19:00:00.000Z",
+        "cpu_time_sec": 2.284225,
+        "reserved_memory_byte_sec": 6807068672.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T19:00:00.000Z",
+        "end": "2026-12-27T20:00:00.000Z",
+        "cpu_time_sec": 3.9670419999999997,
+        "reserved_memory_byte_sec": 13741576192.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      },
+      {
+        "start": "2026-12-27T20:00:00.000Z",
+        "end": "2026-12-27T21:00:00.000Z",
+        "cpu_time_sec": 4.024805,
+        "reserved_memory_byte_sec": 27357319168.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T21:00:00.000Z",
+        "end": "2026-12-27T22:00:00.000Z",
+        "cpu_time_sec": 4.367148,
+        "reserved_memory_byte_sec": 8298246144.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-27T22:00:00.000Z",
+        "end": "2026-12-27T23:00:00.000Z",
+        "cpu_time_sec": 4.077707,
+        "reserved_memory_byte_sec": 23483887616.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T23:00:00.000Z",
+        "end": "2026-12-28T00:00:00.000Z",
+        "cpu_time_sec": 2.5626759999999997,
+        "reserved_memory_byte_sec": 5889011712.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      },
+      {
+        "start": "2026-12-28T00:00:00.000Z",
+        "end": "2026-12-28T01:00:00.000Z",
+        "cpu_time_sec": 3.977216,
+        "reserved_memory_byte_sec": 23999574016.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      },
+      {
+        "start": "2026-12-28T01:00:00.000Z",
+        "end": "2026-12-28T02:00:00.000Z",
+        "cpu_time_sec": 3.996429,
+        "reserved_memory_byte_sec": 38547238912.0,
+        "network_ingress_bytes": 17415.0,
+        "network_egress_bytes": 34051.0
+      },
+      {
+        "start": "2026-12-28T02:00:00.000Z",
+        "end": "2026-12-28T03:00:00.000Z",
+        "cpu_time_sec": 3.8040960000000004,
+        "reserved_memory_byte_sec": 33398833152.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4716.0
+      }
+    ],
+    "after_03:00_on_december_28": [
+      {
+        "start": "2026-12-28T03:00:00.000Z",
+        "end": "2026-12-28T03:05:00.000Z",
+        "cpu_time_sec": 1.914914,
+        "reserved_memory_byte_sec": 4514668544.0,
+        "network_ingress_bytes": 1542.0,
+        "network_egress_bytes": 881.0
+      }
+    ],
+    "minutes_with_activity_02:59_to_03:13_on_december_27": [
+      {
+        "start": "2026-12-27T03:00:00.000Z",
+        "end": "2026-12-27T03:01:00.000Z",
+        "cpu_time_sec": 4.064105,
+        "reserved_memory_byte_sec": 21156077568.0,
+        "network_ingress_bytes": 8261.0,
+        "network_egress_bytes": 4661.0
+      },
+      {
+        "start": "2026-12-27T03:07:00.000Z",
+        "end": "2026-12-27T03:08:00.000Z",
+        "cpu_time_sec": 3.054629,
+        "reserved_memory_byte_sec": 36225437696.0,
+        "network_ingress_bytes": 1483.0,
+        "network_egress_bytes": 80817.0
+      }
+    ],
+    "activity_that_is_not_a_scheduled_wake_up": [
+      {
+        "start": "2026-12-27T03:07:00.000Z",
+        "end": "2026-12-27T03:08:00.000Z",
+        "cpu_time_sec": 3.054629,
+        "reserved_memory_byte_sec": 36225437696.0,
+        "network_ingress_bytes": 1483.0,
+        "network_egress_bytes": 80817.0
+      }
+    ]
+  }
+}
