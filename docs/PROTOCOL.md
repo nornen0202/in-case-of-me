@@ -438,3 +438,17 @@ Fly.io counts by UTC month, and the submission is on January 1. The amount for J
 An outside review found that a save which fails at its last step blocked every later save until a restart (`core/store.py`). The simulations use that file too. So the three runs of 2026-12-28 are repeated on the commit with the repair: M1 and both versions of M1b, `--schedules 1000 --seed 20261226`. The rules, the judge and the drawing of the schedules stay the same. The new result files have to be equal to the old ones except for the commit, the date and the seconds. If anything else differs, it is reported here and in the README. The published numbers stay those of `1aa44a0`.
 
 **Result.** Run on `190b57b`, the commit with the repair and the paragraph above. All three files are equal to the old ones except for the commit, the date and the seconds (`eval/results/repeat-20261229/`).
+
+### 2027-01-01, M4a: the whole event
+
+Read with `fly sprites spend-limit icm-main --json`, from outside the Sprite. The Sprite was created on 2026-12-26 at 13:36:43 UTC.
+
+| Month (UTC) | Cents, before credits | Read at | Time of the estimate |
+| --- | --- | --- | --- |
+| December 2026 | 22 | 2026-12-31 23:46 UTC | 2026-12-31 23:45 UTC |
+| January 2027 | 0 | 2027-01-01 01:08 UTC | 2027-01-01 01:05 UTC |
+| Together | 22 | | |
+
+- It includes everything: development, tests, deployments, restores, the platform checks and visitors. It is not the cost of running the agent, and is not projected to a month or a year.
+- **Missing from December:** 0.2 hours, from the last estimate to the end of the month. What was used in them is in neither amount.
+- **Missing from January:** everything after the estimate for January. That includes the last deployment and its checks, the submission and the visits after it.
